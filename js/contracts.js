@@ -132,7 +132,8 @@ let venditoriTutti = [...VENDITORI_REGISTRATI];
 const pendenti = new Map();      // id -> {stato, pagamentoPartner, pagamentoVenditore}
 const selezionati = new Set();   // id
 let ordinamento = leggiOrdinamento();
-let doppioni = new Map();        // id -> [id...]
+let doppioni = new Map();        // firestoreId -> [id...]
+let idDoppi = new Map();         // id -> quante copie
 let pianiModulo = null;          // modulo piani caricato su richiesta
 let assegnazioniPiani = {};
 let suggerimentoCorrente = null;
@@ -176,7 +177,7 @@ function setStatus(msg, tipo = "") {
 
 // Contratto con le modifiche in sospeso applicate (per mostrare la tabella coerente).
 function vista(c) {
-    const p = pendenti.get(c.id);
+    const p = pendenti.get(c.firestoreId);
     return p ? { ...c, ...p } : c;
 }
 
@@ -190,13 +191,17 @@ function calcolaDoppioni() {
         if (k === "|") return;
         const chiave = `${k}|${testo(c.servizio).toLowerCase()}|${testo(c.gestore).toLowerCase()}`;
         if (!gruppi.has(chiave)) gruppi.set(chiave, []);
-        gruppi.get(chiave).push(c.id);
+        gruppi.get(chiave).push(c);
     });
     doppioni = new Map();
-    gruppi.forEach((ids) => {
-        if (ids.length < 2) return;
-        ids.forEach((id) => doppioni.set(id, ids.filter((x) => x !== id)));
+    gruppi.forEach((lista) => {
+        if (lista.length < 2) return;
+        lista.forEach((c) => doppioni.set(c.firestoreId, lista.filter((x) => x !== c).map((x) => x.id)));
     });
+    // Stesso numero di contratto salvato in due documenti diversi su Firebase.
+    idDoppi = new Map();
+    contratti.forEach((c) => { idDoppi.set(c.id, (idDoppi.get(c.id) || 0) + 1); });
+    [...idDoppi.keys()].forEach((id) => { if (idDoppi.get(id) < 2) idDoppi.delete(id); });
 }
 
 function gettonePiano(c) {
@@ -212,7 +217,8 @@ function gettonePiano(c) {
 
 function avvisiContratto(c) {
     const a = [];
-    if (doppioni.has(c.id)) a.push({ tipo: "doppioni", testo: `Possibile doppione di #${doppioni.get(c.id).join(", #")}` });
+    if (idDoppi.has(c.id)) a.push({ tipo: "doppioni", testo: `Il contratto #${c.id} è salvato ${idDoppi.get(c.id)} volte su Firebase` });
+    if (doppioni.has(c.firestoreId)) a.push({ tipo: "doppioni", testo: `Stesso cliente, servizio e gestore di #${doppioni.get(c.firestoreId).join(", #")}` });
     if ((c.stato === "OK" || c.stato === "Pagato") && !c.gettonePartner) a.push({ tipo: "gettoneMancante", testo: "Gettone partner mancante" });
     if (eEconomico(c) && c.gettoneVenditore > c.gettonePartner && c.gettonePartner > 0) a.push({ tipo: "margineNegativo", testo: "Il venditore prende più del partner" });
     const piano = gettonePiano(c);
@@ -301,11 +307,12 @@ function tono(v) {
 function rigaHtml(c) {
     const m = margine(c);
     const avvisi = avvisiContratto(c);
-    const p = pendenti.get(c.id);
+    const k = escapeHtml(c.firestoreId);
+    const p = pendenti.get(c.firestoreId);
     const iniziali = (c.venditore.match(/\b\w/g) || []).slice(0, 2).join("").toUpperCase();
     return `
-    <tr data-id="${c.id}" class="${p ? "row-changed" : ""} ${selezionati.has(c.id) ? "row-selected" : ""} ${c.stato === "KO" ? "row-ko" : ""}">
-        <td class="col-check"><input type="checkbox" data-select="${c.id}" ${selezionati.has(c.id) ? "checked" : ""} aria-label="Seleziona contratto ${c.id}"></td>
+    <tr data-key="${k}" class="${p ? "row-changed" : ""} ${selezionati.has(c.firestoreId) ? "row-selected" : ""} ${c.stato === "KO" ? "row-ko" : ""}">
+        <td class="col-check"><input type="checkbox" data-select="${k}" ${selezionati.has(c.firestoreId) ? "checked" : ""} aria-label="Seleziona contratto ${c.id}"></td>
         <td class="col-id">#${c.id}</td>
         <td class="nowrap">${escapeHtml(dataIt(c.dataInserimento))}${c.dataEsito ? `<small>esito ${escapeHtml(dataIt(c.dataEsito))}</small>` : ""}</td>
         <td class="col-client"><strong>${escapeHtml(c.cognome)}</strong> ${escapeHtml(c.nome)}
@@ -322,15 +329,15 @@ function rigaHtml(c) {
         <td><select class="quick-edit-select tone-${tono(c.pagamentoVenditore)}" data-quick="pagamentoVenditore" aria-label="Pagamento venditore">${opzioni(PAGAMENTI_VENDITORE, c.pagamentoVenditore)}</select></td>
         <td class="col-note" title="${escapeHtml(c.note)}">${escapeHtml(c.note)}</td>
         <td class="col-actions">
-            <button type="button" class="th-icon-btn" data-edit="${c.id}" title="Modifica">✎</button>
-            <button type="button" class="th-icon-btn danger" data-delete="${c.id}" title="Elimina">🗑</button>
+            <button type="button" class="th-icon-btn" data-edit="${k}" title="Modifica">✎</button>
+            <button type="button" class="th-icon-btn danger" data-delete="${k}" title="Elimina">🗑</button>
         </td>
     </tr>`;
 }
 
 function renderContratti() {
     const lista = ordina(getListaFiltrata());
-    const visibili = new Set(lista.map((c) => c.id));
+    const visibili = new Set(lista.map((c) => c.firestoreId));
     [...selezionati].forEach((id) => { if (!visibili.has(id)) selezionati.delete(id); });
 
     tbody.innerHTML = lista.length
@@ -456,7 +463,8 @@ async function caricaContrattiDaFirestore({ silenzioso = false } = {}) {
         popolaListe();
         renderContratti();
         const ora = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-        setStatus(`Online · ${contratti.length} contratti · aggiornato alle ${ora}`, "online");
+        const copie = [...idDoppi.values()].reduce((t, n) => t + n - 1, 0);
+        setStatus(`Online · ${contratti.length} contratti · aggiornato alle ${ora}` + (copie ? ` · ⚠ ${copie} copie doppie su Firebase (filtro “Possibili doppioni”)` : ""), "online");
     } catch (error) {
         console.error(error);
         if (!contratti.length) { contratti = leggiCache(); calcolaDoppioni(); renderContratti(); }
@@ -464,8 +472,8 @@ async function caricaContrattiDaFirestore({ silenzioso = false } = {}) {
     }
 }
 
-function aggiornaInMemoria(id, modifiche) {
-    const i = contratti.findIndex((c) => c.id === id);
+function aggiornaInMemoria(key, modifiche) {
+    const i = contratti.findIndex((c) => c.firestoreId === key);
     if (i >= 0) contratti[i] = normalizzaContratto({ ...contratti[i], ...modifiche });
 }
 
@@ -473,7 +481,7 @@ function aggiornaInMemoria(id, modifiche) {
 // Modifiche rapide in tabella + salvataggio di gruppo
 // ---------------------------------------------------------------------------
 function registraModifica(id, campo, valore) {
-    const originale = contratti.find((c) => c.id === id);
+    const originale = contratti.find((c) => c.firestoreId === id);
     if (!originale) return;
     const p = { ...(pendenti.get(id) || {}), [campo]: valore };
     Object.keys(p).forEach((k) => { if (originale[k] === p[k]) delete p[k]; });
@@ -498,8 +506,7 @@ async function salvaPendenti() {
         for (let i = 0; i < voci.length; i += 400) {
             const batch = writeBatch(db);
             voci.slice(i, i + 400).forEach(([id, mod]) => {
-                const c = contratti.find((x) => x.id === id);
-                batch.set(doc(db, "contracts", c.firestoreId || String(id)), { ...mod, updatedAt: serverTimestamp() }, { merge: true });
+                batch.set(doc(db, "contracts", id), { ...mod, updatedAt: serverTimestamp() }, { merge: true });
             });
             await batch.commit();
         }
@@ -524,7 +531,7 @@ function aggiornaSelezione() {
     const n = selezionati.size;
     bar.hidden = n === 0;
     $("bulkCount").textContent = `${n} ${n === 1 ? "selezionato" : "selezionati"}`;
-    const sel = contratti.filter((c) => selezionati.has(c.id)).map(vista);
+    const sel = contratti.filter((c) => selezionati.has(c.firestoreId)).map(vista);
     const gp = sel.filter(eEconomico).reduce((t, c) => t + segno(c) * c.gettonePartner, 0);
     const gv = sel.filter(eEconomico).reduce((t, c) => t + segno(c) * c.gettoneVenditore, 0);
     $("bulkSum").textContent = n ? `Partner ${formatEuro(gp)} · Venditori ${formatEuro(gv)}` : "";
@@ -589,12 +596,12 @@ function nuovoContratto() {
     apriPannello();
 }
 
-function modificaContratto(id) {
-    const c = contratti.find((x) => x.id === id);
+function modificaContratto(key) {
+    const c = contratti.find((x) => x.firestoreId === key);
     if (!c) return;
     const v = vista(c);
     form.reset();
-    $("editId").value = c.id;
+    $("editId").value = c.firestoreId;
     $("dataInserimento").value = v.dataInserimento;
     $("dataEsito").value = v.dataEsito;
     $("nome").value = v.nome;
@@ -648,14 +655,14 @@ function datiForm() {
 
 function controllaDoppioneForm() {
     const d = datiForm();
-    const id = Number($("editId").value) || 0;
+    const key = $("editId").value;
     const nome = testo(d.nome).toLowerCase(), cognome = testo(d.cognome).toLowerCase();
     const box = $("duplicateWarning");
     if (!nome || !cognome) { box.hidden = true; return; }
-    const simili = contratti.filter((c) => c.id !== id && c.nome.toLowerCase() === nome && c.cognome.toLowerCase() === cognome);
+    const simili = contratti.filter((c) => c.firestoreId !== key && c.nome.toLowerCase() === nome && c.cognome.toLowerCase() === cognome);
     if (!simili.length) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = `⚠ Cliente già presente: ${simili.slice(0, 4).map((c) => `<a href="#" data-open="${c.id}">#${c.id}</a> ${escapeHtml(c.servizio)} ${escapeHtml(c.gestore)} (${escapeHtml(c.stato)})`).join(" · ")}`;
+    box.innerHTML = `⚠ Cliente già presente: ${simili.slice(0, 4).map((c) => `<a href="#" data-open="${escapeHtml(c.firestoreId)}">#${c.id}</a> ${escapeHtml(c.servizio)} ${escapeHtml(c.gestore)} (${escapeHtml(c.stato)})`).join(" · ")}`;
 }
 
 function contrattoPerFirestore(c) {
@@ -695,18 +702,19 @@ async function salvaForm(e) {
         return;
     }
     const nuovoDopo = e.submitter?.dataset.next === "new";
-    const editId = Number($("editId").value) || 0;
+    const editKey = $("editId").value;
+    const originale = editKey ? contratti.find((c) => c.firestoreId === editKey) : null;
+    const editId = originale?.id || 0;
     const dati = datiForm();
     salvataggioInCorso = true;
     $("saveButton").disabled = true;
     $("saveAndNew").disabled = true;
     try {
-        if (editId) {
-            const originale = contratti.find((c) => c.id === editId);
-            const firestoreId = originale?.firestoreId || String(editId);
-            await setDoc(doc(db, "contracts", firestoreId), contrattoPerFirestore({ ...dati, id: editId, firestoreId, localId: originale?.localId || firestoreId }), { merge: true });
-            aggiornaInMemoria(editId, dati);
-            pendenti.delete(editId);
+        if (originale) {
+            const firestoreId = originale.firestoreId;
+            await setDoc(doc(db, "contracts", firestoreId), contrattoPerFirestore({ ...dati, id: editId, firestoreId, localId: originale.localId || firestoreId }), { merge: true });
+            aggiornaInMemoria(firestoreId, dati);
+            pendenti.delete(firestoreId);
             UI().toast(`Contratto #${editId} aggiornato`);
         } else {
             const nuovoId = await creaContrattoConNuovoId(dati);
@@ -739,20 +747,21 @@ async function salvaForm(e) {
     }
 }
 
-async function eliminaContratto(id) {
-    const c = contratti.find((x) => x.id === id);
+async function eliminaContratto(key) {
+    const c = contratti.find((x) => x.firestoreId === key);
     if (!c) return;
+    const id = c.id;
     const ok = await UI().conferma(`Eliminare il contratto #${id} di ${c.cognome} ${c.nome} (${c.servizio} ${c.gestore})? L'operazione non si può annullare.`, { titolo: "Eliminare il contratto?", ok: "Elimina", pericolo: true });
     if (!ok) return;
     try {
-        await deleteDoc(doc(db, "contracts", c.firestoreId || String(id)));
-        contratti = contratti.filter((x) => x.id !== id);
-        pendenti.delete(id);
-        selezionati.delete(id);
+        await deleteDoc(doc(db, "contracts", key));
+        contratti = contratti.filter((x) => x.firestoreId !== key);
+        pendenti.delete(key);
+        selezionati.delete(key);
         calcolaDoppioni();
         salvaCache();
         renderContratti();
-        if (Number($("editId").value) === id) await chiudiPannello(true);
+        if ($("editId").value === key) await chiudiPannello(true);
         UI().toast(`Contratto #${id} eliminato`);
     } catch (e) {
         console.error(e);
@@ -931,7 +940,7 @@ function collegaEventi() {
     tbody.addEventListener("change", (e) => {
         const sel = e.target.closest("select[data-quick]");
         if (sel) {
-            const id = Number(sel.closest("tr").dataset.id);
+            const id = sel.closest("tr").dataset.key;
             registraModifica(id, sel.dataset.quick, sel.value);
             sel.className = `quick-edit-select tone-${tono(sel.value)}`;
             sel.closest("tr").classList.toggle("row-changed", pendenti.has(id));
@@ -941,7 +950,7 @@ function collegaEventi() {
         }
         const chk = e.target.closest("input[data-select]");
         if (chk) {
-            const id = Number(chk.dataset.select);
+            const id = chk.dataset.select;
             if (chk.checked) selezionati.add(id); else selezionati.delete(id);
             chk.closest("tr").classList.toggle("row-selected", chk.checked);
             aggiornaSelezione();
@@ -956,7 +965,7 @@ function collegaEventi() {
             const a = righe.indexOf(ultimoClick), b = righe.indexOf(chk);
             righe.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((r) => {
                 r.checked = chk.checked;
-                const id = Number(r.dataset.select);
+                const id = r.dataset.select;
                 if (chk.checked) selezionati.add(id); else selezionati.delete(id);
                 r.closest("tr").classList.toggle("row-selected", chk.checked);
             });
@@ -964,19 +973,19 @@ function collegaEventi() {
         }
         if (chk) { ultimoClick = chk; return; }
         const ed = e.target.closest("[data-edit]");
-        if (ed) { modificaContratto(Number(ed.dataset.edit)); return; }
+        if (ed) { modificaContratto(ed.dataset.edit); return; }
         const del = e.target.closest("[data-delete]");
-        if (del) { eliminaContratto(Number(del.dataset.delete)); return; }
+        if (del) { eliminaContratto(del.dataset.delete); return; }
     });
     tbody.addEventListener("dblclick", (e) => {
         if (e.target.closest("select, input, button")) return;
-        const tr = e.target.closest("tr[data-id]");
-        if (tr) modificaContratto(Number(tr.dataset.id));
+        const tr = e.target.closest("tr[data-key]");
+        if (tr) modificaContratto(tr.dataset.key);
     });
     $("selectAll").addEventListener("change", (e) => {
         tbody.querySelectorAll("input[data-select]").forEach((r) => {
             r.checked = e.target.checked;
-            const id = Number(r.dataset.select);
+            const id = r.dataset.select;
             if (e.target.checked) selezionati.add(id); else selezionati.delete(id);
             r.closest("tr").classList.toggle("row-selected", e.target.checked);
         });
@@ -997,17 +1006,21 @@ function collegaEventi() {
     $("exportButton").addEventListener("click", exportReport);
 
     form.addEventListener("submit", salvaForm);
+    // Invio = "Salva contratto" (non "Salva e nuovo", che viene prima nel modulo).
+    form.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !/TEXTAREA|BUTTON/.test(e.target.tagName)) { e.preventDefault(); form.requestSubmit($("saveButton")); }
+    });
     form.addEventListener("input", (e) => { formSporco = true; e.target.classList?.remove("invalid"); });
     form.addEventListener("change", () => { formSporco = true; });
     $("drawerClose").addEventListener("click", () => chiudiPannello());
     $("cancelEditButton").addEventListener("click", () => chiudiPannello());
     backdrop.addEventListener("click", () => chiudiPannello());
-    $("deleteFromForm").addEventListener("click", () => eliminaContratto(Number($("editId").value)));
+    $("deleteFromForm").addEventListener("click", () => eliminaContratto($("editId").value));
     $("duplicateWarning").addEventListener("click", (e) => {
         const a = e.target.closest("[data-open]");
         if (!a) return;
         e.preventDefault();
-        modificaContratto(Number(a.dataset.open));
+        modificaContratto(a.dataset.open);
     });
     ["nome", "cognome"].forEach((id) => $(id).addEventListener("blur", controllaDoppioneForm));
     $("partner").addEventListener("change", () => { aggiornaGestoriForm(""); aggiornaSuggerimento(); });
