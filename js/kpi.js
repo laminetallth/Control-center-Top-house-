@@ -271,4 +271,11 @@ function aggiornaPagina(){
     renderInsights(lista, attuale, rankings);
 }
 
-document.addEventListener("DOMContentLoaded", () => { popolaMesi(); document.getElementById("monthFilter").addEventListener("change", aggiornaPagina); document.getElementById("printBtn").addEventListener("click", () => window.print()); aggiornaPagina(); });
+document.addEventListener("DOMContentLoaded", () => {
+    popolaMesi();
+    document.getElementById("monthFilter").addEventListener("change", aggiornaPagina);
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+    aggiornaPagina();
+    // Prima la pagina leggeva solo la copia locale: dopo un'uscita (che la cancella) mostrava tutto a zero.
+    Promise.allSettled([readCollection("contracts"), readCollection("investments")]).then(aggiornaPagina);
+});

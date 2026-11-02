@@ -5,308 +5,88 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Contratti - Top House Gestionale</title>
-
-    <link rel="stylesheet" href="css/style.css?v=3600">
+    <link rel="stylesheet" href="css/style.css?v=4000">
+    <link rel="stylesheet" href="css/theme.css?v=4000">
 </head>
 
-<body>
+<body class="page-contracts">
 
     <div id="sidebarContainer"></div>
 
     <main class="main">
 
         <div class="header">
-
             <div>
                 <h1>Contratti</h1>
                 <span>Registro pratiche, esiti, gettoni e pagamenti</span>
             </div>
-
-            <select class="month-select" id="monthFilter">
-                <option value="">Tutte le mensilità</option>
-                <option value="2026-01">Gennaio 2026</option>
-                <option value="2026-02">Febbraio 2026</option>
-                <option value="2026-03">Marzo 2026</option>
-                <option value="2026-04">Aprile 2026</option>
-                <option value="2026-05">Maggio 2026</option>
-                <option value="2026-06">Giugno 2026</option>
-                <option value="2026-07">Luglio 2026</option>
-                <option value="2026-08">Agosto 2026</option>
-                <option value="2026-09">Settembre 2026</option>
-                <option value="2026-10">Ottobre 2026</option>
-                <option value="2026-11">Novembre 2026</option>
-                <option value="2026-12">Dicembre 2026</option>
-            </select>
-
+            <div class="header-tools">
+                <select class="month-select" id="monthFilter">
+                    <option value="">Tutte le mensilità</option>
+                    <option value="2026-01">Gennaio 2026</option>
+                </select>
+                <button type="button" class="th-btn primary" id="newContractButton">＋ Nuovo contratto</button>
+            </div>
         </div>
 
-        <section class="cards">
-
-            <div class="card">
-                <h4>Totale Contratti</h4>
-                <p id="totaleContratti">0</p>
+        <section class="cards th-kpis" id="contractKpis">
+            <button type="button" class="card" data-kpi="fatturato" title="Gettoni partner di Inserito, In lavorazione, OK e Pagato, meno gli storni">
+                <h4>Fatturato</h4><p id="kpiFatturato">0€</p><small id="kpiFatturatoSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card" data-kpi="validi" title="Mostra solo i contratti validi">
+                <h4>Contratti validi</h4><p id="kpiValidi">0</p><small id="kpiValidiSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card" data-kpi="ok" title="Filtra OK">
+                <h4>OK / Pagati</h4><p id="kpiOk">0</p><small id="kpiOkSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card" data-kpi="lavorazione" title="Filtra Inserito / In lavorazione">
+                <h4>In attesa esito</h4><p id="kpiAttesa">0</p><small>Inseriti e in lavorazione</small>
+            </button>
+            <button type="button" class="card negative" data-kpi="ko" title="Filtra KO">
+                <h4>KO</h4><p id="kpiKo">0</p><small id="kpiKoSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card negative" data-kpi="storno" title="Filtra Storni">
+                <h4>Storni</h4><p id="kpiStorni">0</p><small id="kpiStorniSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card" data-kpi="incassare" title="Filtra da incassare">
+                <h4>Da incassare partner</h4><p id="kpiIncassare">0€</p><small id="kpiIncassareSub">&nbsp;</small>
+            </button>
+            <button type="button" class="card" data-kpi="pagare" title="Filtra da pagare">
+                <h4>Da pagare venditori</h4><p id="kpiPagare">0€</p><small id="kpiPagareSub">&nbsp;</small>
+            </button>
+            <div class="card highlight">
+                <h4>Margine maturato</h4><p id="kpiMargine">0€</p><small id="kpiMargineSub">&nbsp;</small>
             </div>
-
-            <div class="card">
-                <h4>Commodity</h4>
-                <p id="totaleCommodity">0</p>
-            </div>
-
-            <div class="card">
-                <h4>Extra Commodity</h4>
-                <p id="totaleExtraCommodity">0</p>
-            </div>
-
-            <div class="card">
-                <h4>Contratti OK</h4>
-                <p id="totaleOk">0</p>
-            </div>
-
-            <div class="card">
-                <h4>KO</h4>
-                <p id="totaleKo">0</p>
-            </div>
-
-            <div class="card">
-                <h4>Storni</h4>
-                <p id="totaleStorni">0</p>
-            </div>
-
-            <div class="card">
-                <h4>Da Incassare Partner</h4>
-                <p id="daIncassarePartner">0€</p>
-            </div>
-
-            <div class="card">
-                <h4>Da Pagare Venditori</h4>
-                <p id="totaleVenditori">0€</p>
-            </div>
-
-            <div class="card">
-                <h4>Margine Maturato</h4>
-                <p id="margineTopHouse">0€</p>
-            </div>
-
         </section>
 
-        <section class="box full-box">
+        <section class="box full-box th-register">
 
             <div class="section-title">
                 <div>
-                    <h3 id="formTitle">➕ Nuovo Contratto</h3>
-                    <p>Inserisci qui la pratica caricata dal venditore.</p>
-                </div>
-            </div>
-
-            <form class="contract-form" id="contractForm">
-
-                <input type="hidden" id="editId">
-
-                <div class="form-field">
-                    <label>Data inserimento</label>
-                    <input type="date" id="dataInserimento" required>
-                </div>
-
-                <div class="form-field">
-                    <label>Data esito</label>
-                    <input type="date" id="dataEsito">
-                </div>
-
-                <div class="form-field">
-                    <label>Nome cliente</label>
-                    <input type="text" id="nome" placeholder="Es. Mario" required>
-                </div>
-
-                <div class="form-field">
-                    <label>Cognome cliente</label>
-                    <input type="text" id="cognome" placeholder="Es. Rossi" required>
-                </div>
-
-                <div class="form-field">
-                    <label>Venditore</label>
-                    <select id="venditore" required>
-                        <option value="">Seleziona venditore</option>
-                        <option value="Antonio Attardi">Antonio Attardi</option>
-                        <option value="Davide Marino">Davide Marino</option>
-                        <option value="Fabio Magnago">Fabio Magnago</option>
-                        <option value="Gabriele Straniero">Gabriele Straniero</option>
-                        <option value="Giuseppe Maresca">Giuseppe Maresca</option>
-                        <option value="Lamine Tall">Lamine Tall</option>
-                        <option value="Francesco Cecchini">Francesco Cecchini</option>
-                        <option value="Hajar Sadiq">Hajar Sadiq</option>
-                        <option value="Sarah Cavedo">Sarah Cavedo</option>
-                        <option value="Dardan Gashi">Dardan Gashi</option>
-                        <option value="Andrea Cerminare">Andrea Cerminare</option>
-                        <option value="Benedetto Cavallo">Benedetto Cavallo</option>
-                        <option value="Morena Caccavo">Morena Caccavo</option>
-                        <option value="Studio Cian">Studio Cian</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Partner</label>
-                    <select id="partner" required>
-                        <option value="">Seleziona partner</option>
-                        <option value="Greenword">Greenword</option>
-                        <option value="Onova">Onova</option>
-                        <option value="S4">S4</option>
-                        <option value="Union">Union</option>
-                        <option value="EKO">EKO</option>
-                        <option value="WLD Impianti">WLD Impianti</option>
-                        <option value="New costruction">New costruction</option>
-                        <option value="Vita Group">Vita Group</option>
-                        <option value="GMC">GMC</option>
-                        <option value="PROM UP">PROM UP</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Gestore</label>
-                    <select id="gestore" required>
-                        <option value="">Seleziona gestore</option>
-                        <option value="ACEA">ACEA</option>
-                        <option value="ALPERIA">ALPERIA</option>
-                        <option value="COGEME">COGEME</option>
-                        <option value="DUFERCO">DUFERCO</option>
-                        <option value="ENEL">ENEL</option>
-                        <option value="ENGIE">ENGIE</option>
-                        <option value="GDE">GDE</option>
-                        <option value="HERA">HERA</option>
-                        <option value="IREN">IREN</option>
-                        <option value="ONOVA">ONOVA</option>
-                        <option value="S4">S4</option>
-                        <option value="SIMECOM">SIMECOM</option>
-                        <option value="SORGENIA">SORGENIA</option>
-                        <option value="STREAM">STREAM</option>
-                        <option value="UNION">UNION</option>
-                        <option value="UNOENERGY">UNOENERGY</option>
-                        <option value="VIVIENERGIA">VIVIENERGIA</option>
-                        <option value="PLENITUDE">PLENITUDE</option>
-                        <option value="A2A">A2A</option>
-                        <option value="ENEL DIGITAL">ENEL DIGITAL</option>
-                        <option value="MAGIX">MAGIX</option>
-                        <option value="SKY">SKY</option>
-                        <option value="FASTWEB">FASTWEB</option>
-                        <option value="EDISON">EDISON</option>
-                        <option value="TIM">TIM</option>
-                        <option value="WIND">WIND</option>
-                        <option value="VODAFONE">VODAFONE</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Servizio</label>
-                    <select id="servizio" required>
-                        <option value="">Seleziona servizio</option>
-                        <option value="Luce">Luce</option>
-                        <option value="Gas">Gas</option>
-                        <option value="Luce + Gas">Luce + Gas</option>
-                        <option value="Fotovoltaico">Fotovoltaico</option>
-                        <option value="Infissi">Infissi</option>
-                        <option value="Allarmi">Allarmi</option>
-                        <option value="Depuratori">Depuratori</option>
-                        <option value="Climatizzatore">Climatizzatore</option>
-                        <option value="Caldaia">Caldaia</option>
-                        <option value="Pompa di calore">Pompa di calore</option>
-                        <option value="Wall box">Wall box</option>
-                        <option value="Altro">Altro</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Stato pratica</label>
-                    <select id="stato" required>
-                        <option value="Inserito">Inserito</option>
-                        <option value="In lavorazione">In lavorazione</option>
-                        <option value="OK">OK</option>
-                        <option value="KO">KO</option>
-                        <option value="Storno">Storno</option>
-                        <option value="Pagato">Pagato</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Gettone partner €</label>
-                    <input type="text" id="gettonePartner" placeholder="Es. 120" inputmode="decimal">
-                </div>
-
-                <div class="form-field">
-                    <label>Gettone venditore €</label>
-                    <input type="text" id="gettoneVenditore" placeholder="Es. 80" inputmode="decimal">
-                    <select id="percentualeVenditore" aria-label="Percentuale gettone venditore">
-                        <option value="manuale">Manuale</option>
-                        <option value="100">100%</option>
-                        <option value="80">80%</option>
-                        <option value="70">70%</option>
-                        <option value="60">60%</option>
-                        <option value="50">50%</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Pagamento partner</label>
-                    <select id="pagamentoPartner">
-                        <option value="Da incassare">Da incassare</option>
-                        <option value="Incassato">Incassato</option>
-                        <option value="Non dovuto">Non dovuto</option>
-                    </select>
-                </div>
-
-                <div class="form-field">
-                    <label>Pagamento venditore</label>
-                    <select id="pagamentoVenditore">
-                        <option value="Da pagare">Da pagare</option>
-                        <option value="Pagato">Pagato</option>
-                        <option value="Non dovuto">Non dovuto</option>
-                    </select>
-                </div>
-
-                <div class="form-field form-field-wide">
-                    <label>Note</label>
-                    <input type="text" id="note" placeholder="Es. Documento mancante, cliente da richiamare...">
-                </div>
-
-                <button type="submit" class="save-btn" id="saveButton">Salva Contratto</button>
-                <button type="button" class="cancel-btn" id="cancelEditButton" onclick="annullaModifica()">Annulla Modifica</button>
-
-            </form>
-
-        </section>
-
-        <section class="box full-box">
-
-            <div class="section-title">
-                <div>
-                    <h3>📋 Registro Contratti</h3>
-                    <p>Filtra per mese, venditore, partner, gestore, stato e pagamento.</p>
+                    <h3>📋 Registro contratti</h3>
                     <p id="firebaseStatus" class="firebase-status">Connessione Firebase in corso...</p>
                 </div>
+                <div class="th-register-tools">
+                    <button type="button" class="th-btn ghost" id="refreshButton" title="Ricarica i dati da Firebase senza perdere i filtri">⟳ Aggiorna</button>
+                    <button type="button" class="th-btn ghost" id="exportButton">⬇ Esporta Excel</button>
+                </div>
             </div>
 
-            <div class="table-actions filters-area">
-
-                <input type="text" id="searchInput" placeholder="Cerca cliente, venditore, partner, gestore...">
-
-                <select id="vendorFilter">
-                    <option value="">Tutti i venditori</option>
-                </select>
-
-                <select id="partnerFilter">
-                    <option value="">Tutti i partner</option>
-                </select>
-
+            <div class="th-filters filters-area" id="contractFilters">
+                <input type="search" id="searchInput" placeholder="Cerca cliente, ID, note..." autocomplete="off">
+                <select id="vendorFilter"><option value="">Tutti i venditori</option></select>
+                <select id="partnerFilter"><option value="">Tutti i partner</option></select>
+                <select id="managerFilter"><option value="">Tutti i gestori</option></select>
                 <select id="categoryFilter">
                     <option value="">Tutte le categorie</option>
                     <option value="Commodity">Commodity</option>
                     <option value="Extra Commodity">Extra Commodity</option>
                 </select>
-
-                <select id="managerFilter">
-                    <option value="">Tutti i gestori</option>
-                </select>
-
                 <select id="statusFilter">
                     <option value="">Tutti gli stati</option>
+                    <option value="__validi">Validi (no KO/Storno)</option>
+                    <option value="__attesa">In attesa esito</option>
+                    <option value="__okpagato">OK + Pagato</option>
                     <option value="Inserito">Inserito</option>
                     <option value="In lavorazione">In lavorazione</option>
                     <option value="OK">OK</option>
@@ -314,63 +94,158 @@
                     <option value="Storno">Storno</option>
                     <option value="Pagato">Pagato</option>
                 </select>
-
+                <select id="paymentPartnerFilter">
+                    <option value="">Pagamento partner</option>
+                    <option value="Da incassare">Da incassare</option>
+                    <option value="Incassato">Incassato</option>
+                    <option value="Non dovuto">Non dovuto</option>
+                </select>
                 <select id="paymentVendorFilter">
                     <option value="">Pagamento venditore</option>
                     <option value="Da pagare">Da pagare</option>
                     <option value="Pagato">Pagato</option>
                     <option value="Non dovuto">Non dovuto</option>
                 </select>
-
-                <button id="migrateLocalContractsBtn" type="button" style="display:none;">Migra contratti locali su Firebase</button>
-                <button id="archiveLocalContractsBtn" type="button" style="display:none;">Archivia dati locali dopo migrazione</button>
-                <button onclick="exportReport()">Esporta Report Excel</button>
-                <button onclick="resetFiltri()">Reset Filtri</button>
-                <button class="danger" onclick="resetContratti()">Svuota Tutto</button>
-
+                <select id="checkFilter" title="Controlli automatici">
+                    <option value="">Tutti i controlli</option>
+                    <option value="doppioni">⚠ Possibili doppioni</option>
+                    <option value="gettoneMancante">⚠ Gettone partner mancante</option>
+                    <option value="margineNegativo">⚠ Margine negativo</option>
+                    <option value="pianoDiverso">⚠ Gettone diverso dal piano</option>
+                </select>
+                <button type="button" class="th-btn ghost" id="resetFilters">Reset filtri</button>
             </div>
 
-            <div class="table-wrapper">
+            <div class="th-active-filters" id="activeFilters"></div>
 
-                <table class="contracts-table">
+            <div class="th-bulkbar" id="bulkBar" hidden>
+                <strong id="bulkCount">0 selezionati</strong>
+                <select id="bulkStato" aria-label="Stato per i selezionati">
+                    <option value="">Stato…</option>
+                    <option>Inserito</option><option>In lavorazione</option><option>OK</option><option>KO</option><option>Storno</option><option>Pagato</option>
+                </select>
+                <select id="bulkPartner" aria-label="Pagamento partner per i selezionati">
+                    <option value="">Pagamento partner…</option>
+                    <option>Da incassare</option><option>Incassato</option><option>Non dovuto</option>
+                </select>
+                <select id="bulkVenditore" aria-label="Pagamento venditore per i selezionati">
+                    <option value="">Pagamento venditore…</option>
+                    <option>Da pagare</option><option>Pagato</option><option>Non dovuto</option>
+                </select>
+                <button type="button" class="th-btn primary" id="bulkApply">Applica ai selezionati</button>
+                <button type="button" class="th-btn ghost" id="bulkClear">Deseleziona</button>
+                <span class="th-bulk-sum" id="bulkSum"></span>
+            </div>
 
+            <div class="th-pending" id="pendingBar" hidden>
+                <span id="pendingText">Modifiche non salvate</span>
+                <button type="button" class="th-btn ghost" id="pendingDiscard">Annulla</button>
+                <button type="button" class="th-btn primary" id="pendingSave">Salva modifiche</button>
+            </div>
+
+            <div class="table-wrapper th-table-wrap">
+                <table class="contracts-table th-table" id="contractsTable">
                     <thead>
                         <tr>
-                            <th>Azioni</th>
-                            <th>ID</th>
-                            <th>Data Inserimento</th>
-                            <th>Data Esito</th>
-                            <th>Nome</th>
-                            <th>Cognome</th>
-                            <th>Venditore</th>
-                            <th>Partner</th>
-                            <th>Gestore</th>
-                            <th>Servizio</th>
-                            <th>Categoria</th>
-                            <th>Stato</th>
-                            <th>Gettone Partner</th>
-                            <th>Gettone Venditore</th>
-                            <th>Margine Maturato</th>
-                            <th>Pagamento Partner</th>
-                            <th>Pagamento Venditore</th>
+                            <th class="col-check"><input type="checkbox" id="selectAll" aria-label="Seleziona tutti"></th>
+                            <th data-sort="id">ID</th>
+                            <th data-sort="dataInserimento">Inserimento</th>
+                            <th data-sort="cliente">Cliente</th>
+                            <th data-sort="venditore">Venditore</th>
+                            <th data-sort="partner">Partner</th>
+                            <th data-sort="gestore">Gestore</th>
+                            <th data-sort="servizio">Servizio</th>
+                            <th data-sort="stato">Stato</th>
+                            <th data-sort="gettonePartner" class="num">Gett. partner</th>
+                            <th data-sort="gettoneVenditore" class="num">Gett. venditore</th>
+                            <th data-sort="margine" class="num">Margine</th>
+                            <th data-sort="pagamentoPartner">Pag. partner</th>
+                            <th data-sort="pagamentoVenditore">Pag. venditore</th>
                             <th>Note</th>
+                            <th class="col-actions"></th>
                         </tr>
                     </thead>
-
                     <tbody id="contractsBody"></tbody>
-
+                    <tfoot id="contractsFoot"></tfoot>
                 </table>
-
             </div>
-
         </section>
 
     </main>
 
-    <script src="js/menu.js?v=3600"></script>
-    <script type="module" src="js/auth-guard.js?v=3600"></script>
-    <script type="module" src="js/contracts.js?v=3600"></script>
+    <!-- Pannello laterale: nuovo contratto / modifica -->
+    <div class="th-drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <aside class="th-drawer" id="contractDrawer" aria-hidden="true" aria-labelledby="formTitle" role="dialog">
+        <div class="th-drawer-head">
+            <div>
+                <h3 id="formTitle">Nuovo contratto</h3>
+                <p id="formSubtitle">Inserisci la pratica caricata dal venditore.</p>
+            </div>
+            <button type="button" class="th-icon-btn" id="drawerClose" aria-label="Chiudi">✕</button>
+        </div>
+
+        <form class="th-form" id="contractForm" novalidate>
+            <input type="hidden" id="editId">
+
+            <div class="form-field"><label for="dataInserimento">Data inserimento</label><input type="date" id="dataInserimento" required></div>
+            <div class="form-field"><label for="dataEsito">Data esito</label><input type="date" id="dataEsito"></div>
+            <div class="form-field"><label for="nome">Nome cliente</label><input type="text" id="nome" placeholder="Es. Mario" required autocomplete="off"></div>
+            <div class="form-field"><label for="cognome">Cognome cliente</label><input type="text" id="cognome" placeholder="Es. Rossi" required autocomplete="off"></div>
+            <div class="form-field"><label for="venditore">Venditore</label><select id="venditore" required><option value="">Seleziona venditore</option></select></div>
+            <div class="form-field"><label for="partner">Partner</label><select id="partner" required><option value="">Seleziona partner</option></select></div>
+            <div class="form-field"><label for="gestore">Gestore</label><select id="gestore" required><option value="">Seleziona gestore</option></select></div>
+            <div class="form-field"><label for="servizio">Servizio</label><select id="servizio" required><option value="">Seleziona servizio</option></select></div>
+            <div class="form-field"><label for="stato">Stato pratica</label>
+                <select id="stato" required>
+                    <option>Inserito</option><option>In lavorazione</option><option>OK</option><option>KO</option><option>Storno</option><option>Pagato</option>
+                </select>
+            </div>
+            <div class="form-field"><label for="gettonePartner">Gettone partner €</label><input type="text" id="gettonePartner" placeholder="Es. 120" inputmode="decimal" autocomplete="off"></div>
+
+            <div class="form-field form-field-wide th-plan-box" id="planBox">
+                <div class="th-plan-head">
+                    <label for="gettoneVenditore">Gettone venditore €</label>
+                    <span class="th-plan-badge" id="planBadge" hidden></span>
+                </div>
+                <div class="th-plan-row">
+                    <input type="text" id="gettoneVenditore" placeholder="Es. 80" inputmode="decimal" autocomplete="off">
+                    <select id="percentualeVenditore" aria-label="Percentuale del gettone partner">
+                        <option value="manuale">% manuale</option>
+                        <option value="100">100%</option><option value="80">80%</option><option value="70">70%</option><option value="60">60%</option><option value="50">50%</option>
+                    </select>
+                </div>
+                <div class="th-plan-suggest" id="planSuggest" hidden>
+                    <select id="planOffer" aria-label="Voce del piano compensi"></select>
+                    <button type="button" class="th-btn small" id="planApply">Usa gettone del piano</button>
+                </div>
+                <p class="th-plan-hint" id="planHint"></p>
+            </div>
+
+            <div class="form-field"><label for="pagamentoPartner">Pagamento partner</label>
+                <select id="pagamentoPartner"><option>Da incassare</option><option>Incassato</option><option>Non dovuto</option></select>
+            </div>
+            <div class="form-field"><label for="pagamentoVenditore">Pagamento venditore</label>
+                <select id="pagamentoVenditore"><option>Da pagare</option><option>Pagato</option><option>Non dovuto</option></select>
+            </div>
+            <div class="form-field form-field-wide"><label for="note">Note</label><textarea id="note" rows="2" placeholder="Es. Documento mancante, cliente da richiamare..."></textarea></div>
+
+            <p class="th-form-warning" id="duplicateWarning" hidden></p>
+
+            <div class="th-drawer-actions">
+                <button type="button" class="th-btn danger ghost" id="deleteFromForm" hidden>Elimina</button>
+                <span class="spacer"></span>
+                <button type="button" class="th-btn ghost" id="cancelEditButton">Annulla</button>
+                <button type="submit" class="th-btn ghost" id="saveAndNew" data-next="new">Salva e nuovo</button>
+                <button type="submit" class="th-btn primary" id="saveButton">Salva contratto</button>
+            </div>
+        </form>
+    </aside>
+
+    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/menu.js?v=4000"></script>
+    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script type="module" src="js/contracts.js?v=4000"></script>
 
 </body>
 
-    </html>
+</html>

@@ -2,7 +2,7 @@
     "use strict";
 
     const STATI_ECONOMICI = new Set(["inserito", "in lavorazione", "ok", "pagato", "storno"]);
-    const PAGINE_SUPPORTATE = new Set(["", "index.html", "contracts.html", "kpi.html"]);
+    const PAGINE_SUPPORTATE = new Set(["", "index.html", "kpi.html"]);
     let aggiornamentoInCorso = false;
 
     function testo(valore) {
@@ -131,7 +131,8 @@
             (totale, contratto) => totale + importoEconomico(contratto, "gettonePartner") - importoEconomico(contratto, "gettoneVenditore"),
             0
         );
-        const unitaValide = valide.reduce((totale, contratto) => totale + getContractUnits(contratto), 0);
+        // Gli storni riducono il fatturato ma non sono contratti validi.
+        const unitaValide = valide.filter((contratto) => statoNormalizzato(contratto) !== "storno").reduce((totale, contratto) => totale + getContractUnits(contratto), 0);
 
         return {
             valide,

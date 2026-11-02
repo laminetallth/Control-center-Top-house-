@@ -2,7 +2,9 @@ import { auth, onAuthStateChanged } from "./firebase-config.js";
 
 onAuthStateChanged(auth, (user) => {
     if (!user) {
-        window.location.href = "login.html";
+        const p = window.location.pathname;
+        const pagina = p.substring(p.lastIndexOf("/") + 1) || "index.html";
+        window.location.replace(`login.html?next=${encodeURIComponent(pagina + window.location.search)}`);
         return;
     }
 

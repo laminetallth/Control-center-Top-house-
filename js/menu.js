@@ -8,6 +8,7 @@
         { label: "🤝 Partner", href: "partners.html", matches: ["partners.html", "partner-detail.html"] },
         { label: "🏪 Affiliati", href: "affiliates.html", matches: ["affiliates.html"] },
         { label: "💰 Provvigioni", href: "commissions.html", matches: ["commissions.html"] },
+        { label: "🏅 Piani compensi", href: "piani.html", matches: ["piani.html"] },
         { label: "🧾 Inviti a fatturare", href: "invoice-invitations.html", matches: ["invoice-invitations.html"] },
         { label: "📈 Investimenti", href: "investments.html", matches: ["investments.html"] },
         { label: "🏦 Cash Flow", href: "cashflow.html", matches: ["cashflow.html"] },
@@ -67,36 +68,21 @@
 
     function loadEconomicOverview() {
         const currentPage = getCurrentPage();
-        if (!["", "index.html", "contracts.html", "kpi.html"].includes(currentPage)) {
+        if (!["", "index.html", "kpi.html"].includes(currentPage)) {
             return;
         }
         if (document.querySelector('script[data-economic-overview="true"]')) {
             return;
         }
         const script = document.createElement("script");
-        script.src = "js/economic-overview.js?v=3600";
+        script.src = "js/economic-overview.js?v=4000";
         script.defer = true;
         script.dataset.economicOverview = "true";
         document.head.appendChild(script);
     }
 
-    function loadContractQuickUpdate() {
-        if (getCurrentPage() !== "contracts.html") {
-            return;
-        }
-        if (document.querySelector('script[data-contract-quick-update="true"]')) {
-            return;
-        }
-        const script = document.createElement("script");
-        script.type = "module";
-        script.src = "js/contract-quick-update.js?v=3600";
-        script.dataset.contractQuickUpdate = "true";
-        document.head.appendChild(script);
-    }
-
     function loadPageEnhancements() {
         loadEconomicOverview();
-        loadContractQuickUpdate();
     }
 
     function renderSidebar() {
@@ -117,8 +103,7 @@
             <div class="logo-mark">
                 <img src="assets/logo-casa.png" alt="Top House Logo">
             </div>
-            <h2>TOP HOUSE</h2>
-            <p>GESTIONALE</p>
+            <div><h2>TOP HOUSE</h2><p>GESTIONALE</p></div>
         `;
 
         const menu = document.createElement("ul");
@@ -160,6 +145,8 @@
         });
 
         loadPageEnhancements();
+        const attivo = sidebar.querySelector(".menu li.active");
+        if (attivo && window.innerWidth <= 900) attivo.scrollIntoView({ inline: "center", block: "nearest" });
     }
 
     if (document.readyState === "loading") {

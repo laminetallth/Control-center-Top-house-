@@ -19,7 +19,8 @@ import {
     query,
     orderBy,
     limit,
-    runTransaction
+    runTransaction,
+    writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -54,5 +55,6 @@ export {
     query,
     orderBy,
     limit,
-    runTransaction
+    runTransaction,
+    writeBatch
 };

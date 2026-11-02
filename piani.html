@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="it">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Piani compensi - Top House Gestionale</title>
+    <link rel="stylesheet" href="css/style.css?v=4000">
+    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/piani.css?v=4000">
+</head>
+
+<body class="page-piani">
+
+    <div id="sidebarContainer"></div>
+
+    <main class="main">
+        <div class="header">
+            <div>
+                <h1>Piani compensi</h1>
+                <span id="planVersion">Gettoni dei venditori per gestore</span>
+            </div>
+            <div class="header-tools">
+                <input type="search" id="planSearch" class="th-header-search" placeholder="Cerca gestore o offerta (es. Fibra, Triple Play)…" autocomplete="off">
+            </div>
+        </div>
+
+        <nav class="th-tabs" id="planTabs" role="tablist">
+            <a href="#oro" data-tab="oro" role="tab"><span class="th-plan-badge plan-oro">Oro</span></a>
+            <a href="#argento" data-tab="argento" role="tab"><span class="th-plan-badge plan-argento">Argento</span></a>
+            <a href="#bronzo" data-tab="bronzo" role="tab"><span class="th-plan-badge plan-bronzo">Bronzo</span></a>
+            <a href="#confronta" data-tab="confronta" role="tab">⇄ Confronta piani</a>
+            <a href="#assegnazioni" data-tab="assegnazioni" role="tab">👥 Venditori e piani</a>
+            <a href="#personalizzati" data-tab="personalizzati" role="tab">✏️ Personalizzati e STD</a>
+        </nav>
+
+        <section class="box th-unlock" id="unlockBox" hidden>
+            <h3>🔒 Sblocca i piani compensi</h3>
+            <p>I piani sono cifrati: anche se il sito è pubblico, solo chi accede al gestionale può leggerli.
+               Incolla la chiave che ti ho dato <strong>una sola volta</strong>: verrà salvata nel tuo Firebase e non la chiederò più.</p>
+            <form id="unlockForm" class="th-unlock-form">
+                <input type="password" id="unlockKey" placeholder="Chiave piani" autocomplete="off" required>
+                <button type="submit" class="th-btn primary">Sblocca</button>
+            </form>
+            <p class="th-unlock-error" id="unlockError" hidden></p>
+        </section>
+
+        <section class="th-plan-layout" id="planView" hidden>
+            <aside class="box th-rail" id="planRail"></aside>
+            <div class="th-plan-main" id="planMain"></div>
+        </section>
+
+        <section class="box" id="assignView" hidden>
+            <div class="section-title">
+                <div>
+                    <h3>Venditori e piani</h3>
+                    <p>Il piano scelto qui viene usato in Contratti per proporre il gettone venditore corretto.</p>
+                </div>
+            </div>
+            <div class="th-assign-grid" id="assignGrid"></div>
+        </section>
+
+        <section class="box" id="customView" hidden>
+            <div class="section-title">
+                <div>
+                    <h3>Tariffe personalizzate e STD</h3>
+                    <p>Per i venditori con accordi su misura: il gettone inserito qui viene proposto in automatico nel contratto.</p>
+                </div>
+                <select id="customVendor" class="th-select"></select>
+            </div>
+            <form class="th-custom-form" id="customForm">
+                <select id="customGestore" required></select>
+                <input type="text" id="customVoce" placeholder="Voce (es. Luce, Gas, Fibra)" autocomplete="off">
+                <input type="text" id="customGettone" placeholder="Gettone €" inputmode="decimal" required autocomplete="off">
+                <button type="submit" class="th-btn primary">Aggiungi tariffa</button>
+            </form>
+            <div class="table-wrapper"><table class="th-mini-table" id="customTable"></table></div>
+        </section>
+    </main>
+
+    <div class="th-lightbox" id="lightbox" hidden>
+        <button type="button" class="th-icon-btn" id="lightboxClose" aria-label="Chiudi">✕</button>
+        <img id="lightboxImg" alt="Pagina originale del piano compensi">
+    </div>
+
+    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/menu.js?v=4000"></script>
+    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script type="module" src="js/plans.js?v=4000"></script>
+</body>
+
+</html>
