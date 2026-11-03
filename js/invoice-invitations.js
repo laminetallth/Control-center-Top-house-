@@ -1,397 +1,476 @@
-import { formatEuro, parseNumero } from "./formatters.js";
-import { readCollection } from "./firebase-data.js";
+// Inviti a fatturare — un solo script (sostituisce i 6 file che si sovrapponevano).
+import { formatEuro } from "./formatters.js";
+import { readCollection, readVendorNames } from "./firebase-data.js";
+import { db, doc, getDoc, setDoc, writeBatch, serverTimestamp } from "./firebase-config.js";
 
 const AZIENDA = {
     ragioneSociale: "TOP HOUSE S.R.L.S.",
-    sede: "Viale Lombardia 30, Busto Arsizio",
-    partitaIva: "03949040129",
+    indirizzo: "Viale Lombardia 30",
+    citta: "21052 Busto Arsizio (VA)",
+    partitaIva: "04154940128",
+    sdi: "K0ROACV",
     email: "informazioni.th@gmail.com",
-    logo: "assets/logo-casa.png"
+    sito: "www.tophouseitalia.com",
+    logo: "assets/logo-tophouse-orizzontale.png"
 };
+const FISCO = { base: 0.67, inps: 0.2607, imposta: 0.05 };
+const SEL_KEY = "th:invito:selezione";
 
-const VENDITORI_REGISTRATI = [
-    "Antonio Attardi",
-    "Davide Marino",
-    "Fabio Magnago",
-    "Gabriele Straniero",
-    "Giuseppe Maresca",
-    "Lamine Tall",
-    "Morena Caccavo",
-    "Studio Cian"
-];
+const $ = (id) => document.getElementById(id);
+const UI = () => window.TopHouseUI || { toast: (m) => console.log(m), conferma: async (m) => window.confirm(m) };
+const testo = (v) => String(v ?? "").trim();
+const num = (v) => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+    let t = testo(v).replace(/[€\s]/g, "");
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    const n = Number.parseFloat(t);
+    return Number.isFinite(n) ? n : 0;
+};
+const esc = (v) => testo(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const dataIt = (iso) => { const m = testo(iso).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
+const euroPdf = (n) => `${num(n).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const slug = (s) => testo(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const MESI = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
 
 let contratti = [];
+let venditori = [];
 let logoDataUrl = "";
+let logoRatio = 1200 / 227;
+let datiVenditore = {};
+let scelte = leggiScelte(); // firestoreId -> true/false (scelte manuali)
 
-const vendorFilter = document.getElementById("vendorFilter");
-const monthFilter = document.getElementById("monthFilter");
-const dateFrom = document.getElementById("dateFrom");
-const dateTo = document.getElementById("dateTo");
-const previewBody = document.getElementById("invoicePreviewBody");
-const selectedVendorLabel = document.getElementById("selectedVendorLabel");
-const selectedPeriodLabel = document.getElementById("selectedPeriodLabel");
-const totalContracts = document.getElementById("totalContracts");
-const totalAmount = document.getElementById("totalAmount");
-const tableTotalAmount = document.getElementById("tableTotalAmount");
+function leggiScelte() { try { return JSON.parse(localStorage.getItem(SEL_KEY)) || {}; } catch (e) { return {}; } }
+function salvaScelte() { try { localStorage.setItem(SEL_KEY, JSON.stringify(scelte)); } catch (e) { /* ignore */ } }
 
-function testo(valore){
-    return String(valore || "").trim();
-}
-
-function escapeHtml(valore){
-    return testo(valore)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#039;");
-}
-
-function praticaValidaPerCompensi(contratto){
-    return contratto.stato === "OK" || contratto.stato === "Pagato";
-}
-
-function getContrattiLocali(){
-    try{
-        const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
-        return Array.isArray(dati) ? dati : [];
-    }catch(error){
-        return [];
-    }
-}
-
-function normalizzaContratto(contratto, index){
+function normalizza(c, i) {
     return {
-        id: testo(contratto.id || index + 1),
-        dataInserimento: testo(contratto.dataInserimento),
-        dataEsito: testo(contratto.dataEsito),
-        nome: testo(contratto.nome),
-        cognome: testo(contratto.cognome),
-        venditore: testo(contratto.venditore),
-        partner: testo(contratto.partner),
-        gestore: testo(contratto.gestore),
-        servizio: testo(contratto.servizio),
-        stato: testo(contratto.stato),
-        note: testo(contratto.note),
-        gettoneVenditore: parseNumero(contratto.gettoneVenditore)
+        key: testo(c.firestoreId || c.id || i),
+        id: testo(c.id),
+        dataInserimento: testo(c.dataInserimento),
+        dataEsito: testo(c.dataEsito),
+        nome: testo(c.nome),
+        cognome: testo(c.cognome),
+        venditore: testo(c.venditore),
+        partner: testo(c.partner),
+        gestore: testo(c.gestore).toUpperCase() === "MAGIX" ? "MAGIS" : testo(c.gestore),
+        servizio: testo(c.servizio),
+        stato: testo(c.stato) || "Inserito",
+        pagamentoVenditore: testo(c.pagamentoVenditore) || "Da pagare",
+        gettoneVenditore: num(c.gettoneVenditore)
     };
 }
+const unita = (c) => (/^luce\s*\+\s*gas$/i.test(c.servizio) ? 2 : 1);
+const importo = (c) => (c.stato === "Storno" ? -1 : 1) * c.gettoneVenditore;
+const escluso = (c) => c.stato === "KO";
+const predefinito = (c) => !escluso(c) && c.pagamentoVenditore === "Da pagare";
+const incluso = (c) => !escluso(c) && (c.key in scelte ? scelte[c.key] : predefinito(c));
 
-function popolaVenditori(){
-    const venditoriDaContratti = [...new Set(contratti.map(c => testo(c.venditore)).filter(Boolean))];
-    const venditori = [...new Set([...VENDITORI_REGISTRATI, ...venditoriDaContratti])].sort((a, b) => a.localeCompare(b, "it"));
-    vendorFilter.innerHTML = `<option value="">Seleziona venditore</option>`;
-    venditori.forEach(venditore => {
-        vendorFilter.innerHTML += `<option value="${escapeHtml(venditore)}">${escapeHtml(venditore)}</option>`;
-    });
+// ---------- Periodo ----------
+function periodo() {
+    let da = $("dateFromFilter").value, a = $("dateToFilter").value;
+    const mese = $("monthFilter").value;
+    if (mese && !da && !a) {
+        const [y, m] = mese.split("-").map(Number);
+        da = `${mese}-01`;
+        a = `${mese}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+    }
+    return { da, a, mese };
+}
+function etichettaPeriodo() {
+    const { da, a, mese } = periodo();
+    if (mese && da === `${mese}-01` && a.startsWith(mese)) { const [y, m] = mese.split("-"); return `${MESI[Number(m) - 1]} ${y}`; }
+    if (da || a) return `${dataIt(da)} – ${dataIt(a)}`;
+    return "Tutti i periodi";
+}
+function numeroDocumento() {
+    const { da } = periodo();
+    const ym = (da || new Date().toISOString()).slice(0, 7).replace("-", "");
+    const iniziali = ($("vendorFilter").value.match(/\b\p{L}/gu) || []).join("").toUpperCase();
+    return `IF-${ym}-${iniziali || "XX"}`;
 }
 
-function formatDateIt(data){
-    if(!data){ return "-"; }
-    const [anno, mese, giorno] = data.split("-");
-    return giorno && mese && anno ? `${giorno}/${mese}/${anno}` : data;
-}
-
-function getPeriodoLabel(){
-    if(dateFrom.value || dateTo.value){
-        return `${formatDateIt(dateFrom.value) } - ${formatDateIt(dateTo.value)}`;
-    }
-    if(monthFilter.value){
-        return monthFilter.options[monthFilter.selectedIndex].text;
-    }
-    return "Seleziona periodo";
-}
-
-function getPeriodoFile(){
-    if(monthFilter.value){
-        return monthFilter.options[monthFilter.selectedIndex].text.replaceAll(" ", "_");
-    }
-    if(dateFrom.value || dateTo.value){
-        return `${dateFrom.value || "inizio"}_${dateTo.value || "fine"}`;
-    }
-    return "periodo";
-}
-
-function getContrattiFatturabili(){
-    const venditore = testo(vendorFilter.value);
-    const inizio = dateFrom.value || (monthFilter.value ? `${monthFilter.value}-01` : "");
-    const fine = dateTo.value || (monthFilter.value ? `${monthFilter.value}-31` : "");
-
-    if(!venditore){ return []; }
-
+function listaPeriodo() {
+    const v = $("vendorFilter").value;
+    if (!v) return [];
+    const { da, a } = periodo();
     return contratti
-        .filter(contratto => {
-            const data = testo(contratto.dataInserimento);
-            return testo(contratto.venditore) === venditore &&
-                praticaValidaPerCompensi(contratto) &&
-                (!inizio || data >= inizio) &&
-                (!fine || data <= fine);
-        })
-        .sort((a, b) => testo(a.dataInserimento).localeCompare(testo(b.dataInserimento)) || testo(a.cognome).localeCompare(testo(b.cognome)));
+        .filter((c) => c.venditore === v && (!da || c.dataInserimento >= da) && (!a || c.dataInserimento <= a))
+        .sort((x, y) => x.dataInserimento.localeCompare(y.dataInserimento) || x.cognome.localeCompare(y.cognome));
+}
+const selezionati = () => listaPeriodo().filter(incluso);
+
+function calcoloFiscale(lordo) {
+    const base = lordo * FISCO.base;
+    const inps = base * FISCO.inps;
+    const imposta = (base - inps) * FISCO.imposta;
+    return { lordo, base, inps, imposta, netto: lordo - inps - imposta };
 }
 
-function calcolaTotale(lista){
-    return lista.reduce((totale, contratto) => totale + parseNumero(contratto.gettoneVenditore), 0);
+// ---------- Render ----------
+function tono(stato) {
+    if (stato === "OK" || stato === "Pagato") return "positive";
+    if (stato === "KO" || stato === "Storno") return "negative";
+    return "warning";
+}
+function render() {
+    const lista = listaPeriodo();
+    const scelti = lista.filter(incluso);
+    const lordo = scelti.reduce((t, c) => t + importo(c), 0);
+    const f = calcoloFiscale(lordo);
+    const v = $("vendorFilter").value;
+
+    $("selectedVendorLabel").textContent = v || "—";
+    $("selectedPeriodLabel").textContent = v ? etichettaPeriodo() : "Scegli un venditore";
+    $("totalContracts").textContent = scelti.reduce((t, c) => t + unita(c), 0);
+    $("totalContractsSub").textContent = lista.length ? `${scelti.length} righe su ${lista.length} nel periodo` : " ";
+    $("totalAmount").textContent = formatEuro(lordo);
+    $("totalAmountSub").textContent = v ? numeroDocumento() : " ";
+    $("netAmount").textContent = formatEuro(f.netto);
+
+    const body = $("invoicePreviewBody");
+    if (!v) body.innerHTML = `<tr><td colspan="9" class="th-empty">Scegli un venditore per vedere i suoi contratti.</td></tr>`;
+    else if (!lista.length) body.innerHTML = `<tr><td colspan="9" class="th-empty">Nessun contratto di ${esc(v)} nel periodo scelto.</td></tr>`;
+    else body.innerHTML = lista.map((c) => {
+        const ok = incluso(c);
+        return `<tr data-key="${esc(c.key)}" class="${ok ? "row-selected" : ""} ${escluso(c) ? "row-ko" : ""}">
+            <td class="col-check"><input type="checkbox" ${ok ? "checked" : ""} ${escluso(c) ? "disabled title='KO: non si fattura'" : ""} aria-label="Includi ${esc(c.cognome)}"></td>
+            <td><strong>${esc(c.cognome)}</strong> ${esc(c.nome)}</td>
+            <td class="nowrap">${dataIt(c.dataInserimento)}</td>
+            <td>${esc(c.partner)}</td>
+            <td>${esc(c.gestore)}</td>
+            <td>${esc(c.servizio)}</td>
+            <td><span class="th-pill tone-${tono(c.stato)}">${esc(c.stato)}</span></td>
+            <td><span class="th-pill ${c.pagamentoVenditore === "Pagato" ? "tone-positive" : c.pagamentoVenditore === "Da pagare" ? "tone-warning" : ""}">${esc(c.pagamentoVenditore)}</span></td>
+            <td class="num ${importo(c) < 0 ? "neg" : ""}">${escluso(c) ? "<span class='muted'>—</span>" : formatEuro(importo(c))}</td>
+        </tr>`;
+    }).join("");
+    $("invoicePreviewFoot").innerHTML = lista.length ? `<tr><td></td><td colspan="7"><strong>Totale selezionati</strong></td><td class="num">${formatEuro(lordo)}</td></tr>` : "";
+
+    $("taxBox").innerHTML = `
+        <h4>Calcolo stimato</h4>
+        <dl>
+            <dt>Compensi lordi</dt><dd>${formatEuro(f.lordo)}</dd>
+            <dt>Base imponibile 67%</dt><dd>${formatEuro(f.base)}</dd>
+            <dt>INPS 26,07%</dt><dd>−${formatEuro(f.inps)}</dd>
+            <dt>Imposta 5%</dt><dd>−${formatEuro(f.imposta)}</dd>
+            <dt class="tot">Netto stimato</dt><dd class="tot">${formatEuro(f.netto)}</dd>
+        </dl>`;
+    renderDatiVenditore();
 }
 
-function renderAnteprima(){
-    const lista = getContrattiFatturabili();
-    const totale = calcolaTotale(lista);
-
-    selectedVendorLabel.textContent = vendorFilter.value || "Seleziona venditore";
-    selectedPeriodLabel.textContent = getPeriodoLabel();
-    totalContracts.textContent = lista.length;
-    totalAmount.textContent = formatEuro(totale);
-    tableTotalAmount.textContent = formatEuro(totale);
-    previewBody.innerHTML = "";
-
-    if(lista.length === 0){
-        previewBody.innerHTML = `
-            <tr>
-                <td colspan="10" style="text-align:center; padding:30px; color:#6b7280; font-weight:bold;">
-                    Nessun contratto fatturabile per il venditore e periodo selezionati.
-                </td>
-            </tr>
-        `;
-        return;
-    }
-
-    lista.forEach((contratto, index) => {
-        const row = document.createElement("tr");
-        row.innerHTML = `
-            <td>${index + 1}</td>
-            <td>${escapeHtml(`${contratto.nome} ${contratto.cognome}`)}</td>
-            <td>${escapeHtml(formatDateIt(contratto.dataInserimento))}</td>
-            <td>${escapeHtml(contratto.partner)}</td>
-            <td>${escapeHtml(contratto.gestore)}</td>
-            <td>${escapeHtml(contratto.servizio)}</td>
-            <td>${escapeHtml(contratto.note)}</td>
-            <td><span class="badge ${contratto.stato === "Pagato" ? "paid" : "ok"}">${escapeHtml(contratto.stato)}</span></td>
-            <td>${escapeHtml(formatDateIt(contratto.dataEsito))}</td>
-            <td>${formatEuro(contratto.gettoneVenditore)}</td>
-        `;
-        previewBody.appendChild(row);
-    });
+function renderDatiVenditore() {
+    const v = $("vendorFilter").value;
+    $("vendorDataForm").classList.toggle("disabled", !v);
+    const d = datiVenditore[v] || {};
+    if ($("vendorDataForm").dataset.for === v) return;
+    $("vendorDataForm").dataset.for = v;
+    $("vdNome").value = d.ragioneSociale || v;
+    $("vdCf").value = d.codiceFiscale || "";
+    $("vdPiva").value = d.partitaIva || "";
+    $("vdIndirizzo").value = d.indirizzo || "";
+    $("vdIban").value = d.iban || "";
 }
 
-function applicaMeseRapido(){
-    if(monthFilter.value){
-        dateFrom.value = `${monthFilter.value}-01`;
-        const [anno, mese] = monthFilter.value.split("-").map(Number);
-        const ultimoGiorno = new Date(anno, mese, 0).getDate();
-        dateTo.value = `${monthFilter.value}-${String(ultimoGiorno).padStart(2, "0")}`;
-    }
-    renderAnteprima();
+async function caricaDatiVenditore(v) {
+    if (!v || datiVenditore[v]) return;
+    try {
+        const s = await getDoc(doc(db, "vendorProfiles", slug(v)));
+        datiVenditore[v] = s.exists() ? (s.data().fatturazione || {}) : {};
+    } catch (e) { datiVenditore[v] = {}; }
+    $("vendorDataForm").dataset.for = "";
+    render();
 }
 
-function resetFiltri(){
-    vendorFilter.value = "";
-    monthFilter.value = "";
-    dateFrom.value = "";
-    dateTo.value = "";
-    renderAnteprima();
+// ---------- Export ----------
+async function caricaLogo() {
+    try {
+        const blob = await (await fetch(AZIENDA.logo)).blob();
+        logoDataUrl = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+        const img = new Image();
+        await new Promise((r) => { img.onload = r; img.onerror = r; img.src = logoDataUrl; });
+        if (img.width) logoRatio = img.width / img.height;
+    } catch (e) { logoDataUrl = ""; }
 }
 
-async function caricaLogo(){
-    try{
-        const response = await fetch(AZIENDA.logo);
-        const blob = await response.blob();
-        logoDataUrl = await new Promise(resolve => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-        });
-    }catch(error){
-        logoDataUrl = "";
-    }
+function pronto() {
+    if (!$("vendorFilter").value) { UI().toast("Scegli prima un venditore.", "info"); return null; }
+    const s = selezionati();
+    if (!s.length) { UI().toast("Seleziona almeno un contratto da includere.", "info"); return null; }
+    return s;
+}
+function nomeFile(ext) {
+    const v = $("vendorFilter").value.replace(/[^a-z0-9]+/gi, "_");
+    return `Invito_a_fatturare_${v}_${etichettaPeriodo().replace(/[^a-z0-9]+/gi, "_")}.${ext}`;
+}
+function datiCollaboratore() {
+    const v = $("vendorFilter").value;
+    const d = datiVenditore[v] || {};
+    return { nome: d.ragioneSociale || v, cf: d.codiceFiscale, piva: d.partitaIva, indirizzo: d.indirizzo, iban: d.iban };
 }
 
-function nomeFile(estensione){
-    const venditore = testo(vendorFilter.value).replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "") || "Venditore";
-    return `Invito_fatturare_${venditore}_${getPeriodoFile()}.${estensione}`;
-}
-
-function assertExportPronto(lista){
-    if(!vendorFilter.value){
-        alert("Seleziona un venditore prima di esportare.");
-        return false;
-    }
-    if(lista.length === 0){
-        alert("Nessun contratto fatturabile per il venditore e periodo selezionati.");
-        return false;
-    }
-    return true;
-}
-
-function righeExport(lista){
-    return lista.map((contratto, index) => [
-        index + 1,
-        `${contratto.nome} ${contratto.cognome}`.trim(),
-        formatDateIt(contratto.dataInserimento),
-        contratto.partner,
-        contratto.gestore,
-        contratto.servizio,
-        contratto.note,
-        contratto.stato,
-        formatDateIt(contratto.dataEsito),
-        formatEuro(contratto.gettoneVenditore)
-    ]);
-}
-
-function applicaStileCella(worksheet, cella, stile){
-    if(!worksheet[cella]){ worksheet[cella] = { t: "s", v: "" }; }
-    worksheet[cella].s = stile;
-}
-
-function applicaStileRange(worksheet, range, stile){
-    for(let row = range.s.r; row <= range.e.r; row += 1){
-        for(let col = range.s.c; col <= range.e.c; col += 1){
-            const cella = XLSX.utils.encode_cell({ r: row, c: col });
-            applicaStileCella(worksheet, cella, stile);
-        }
-    }
-}
-
-function esportaExcel(){
-    const lista = getContrattiFatturabili();
-    if(!assertExportPronto(lista)){ return; }
-
-    const intestazioni = [["N.", "Nome e Cognome Cliente", "Data Inserimento", "Partner", "Gestore", "Servizio", "Note", "Stato", "Data Esito", "Importo da fatturare"]];
-    const totale = calcolaTotale(lista);
-    const dataExport = new Date().toLocaleDateString("it-IT");
-    const worksheet = XLSX.utils.aoa_to_sheet([
-        ["TOP HOUSE S.R.L.S."],
-        [AZIENDA.sede],
-        [`P.IVA ${AZIENDA.partitaIva} · ${AZIENDA.email}`],
-        [],
-        ["INVITO A FATTURARE"],
-        [`Riepilogo contratti del venditore: ${vendorFilter.value}`],
-        [`Periodo: ${getPeriodoLabel()}`],
-        [`Totale contratti: ${lista.length}`],
-        [`Totale da fatturare: ${formatEuro(totale)}`],
-        [`Documento generato il: ${dataExport}`],
-        [],
-        ...intestazioni,
-        ...righeExport(lista),
-        [],
-        ["", "", "", "", "", "", "", "", "Totale finale", formatEuro(totale)],
-        [],
-        ["Grazie per la collaborazione"],
-        ["TOP HOUSE S.R.L.S."],
-        ["Firma e timbro"]
-    ]);
-
-    const headerRow = 11;
-    const firstDataRow = 12;
-    const totalRow = firstDataRow + lista.length + 1;
-    const footerStartRow = totalRow + 2;
-    const border = { style: "thin", color: { rgb: "D9DEE8" } };
-    const styles = {
-        brand: { font: { bold: true, sz: 26, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "081120" } }, alignment: { horizontal: "center", vertical: "center" } },
-        company: { font: { bold: true, sz: 11, color: { rgb: "D90429" } }, alignment: { horizontal: "center" } },
-        title: { font: { bold: true, sz: 22, color: { rgb: "D90429" } }, alignment: { horizontal: "center" }, fill: { fgColor: { rgb: "FFF2E6" } } },
-        subtitle: { font: { bold: true, sz: 13, color: { rgb: "081120" } }, alignment: { horizontal: "center" } },
-        summary: { font: { bold: true, color: { rgb: "081120" } }, fill: { fgColor: { rgb: "FFE4CC" } }, border: { top: border, bottom: border, left: border, right: border } },
-        tableHead: { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "D90429" } }, alignment: { horizontal: "center" }, border: { top: border, bottom: border, left: border, right: border } },
-        even: { fill: { fgColor: { rgb: "FFF8F0" } }, border: { top: border, bottom: border, left: border, right: border } },
-        odd: { fill: { fgColor: { rgb: "FFFFFF" } }, border: { top: border, bottom: border, left: border, right: border } },
-        total: { font: { bold: true, sz: 12, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "FF7B00" } }, border: { top: border, bottom: border, left: border, right: border } },
-        footer: { font: { bold: true, color: { rgb: "081120" } }, alignment: { horizontal: "center" }, fill: { fgColor: { rgb: "F3F4F6" } } }
-    };
-
-    worksheet["!cols"] = [{ wch: 6 }, { wch: 32 }, { wch: 16 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 42 }, { wch: 12 }, { wch: 14 }, { wch: 22 }];
-    worksheet["!rows"] = [{ hpt: 32 }, { hpt: 20 }, { hpt: 20 }, { hpt: 8 }, { hpt: 30 }, { hpt: 22 }, { hpt: 20 }, { hpt: 20 }, { hpt: 20 }, { hpt: 20 }, { hpt: 8 }, { hpt: 26 }];
-    worksheet["!merges"] = [
-        { s: { r: 0, c: 0 }, e: { r: 0, c: 9 } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: 9 } },
-        { s: { r: 2, c: 0 }, e: { r: 2, c: 9 } },
-        { s: { r: 4, c: 0 }, e: { r: 4, c: 9 } },
-        { s: { r: 5, c: 0 }, e: { r: 5, c: 9 } },
-        { s: { r: footerStartRow, c: 0 }, e: { r: footerStartRow, c: 9 } },
-        { s: { r: footerStartRow + 1, c: 0 }, e: { r: footerStartRow + 1, c: 9 } },
-        { s: { r: footerStartRow + 2, c: 0 }, e: { r: footerStartRow + 2, c: 9 } }
-    ];
-    applicaStileRange(worksheet, { s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }, styles.brand);
-    applicaStileRange(worksheet, { s: { r: 1, c: 0 }, e: { r: 2, c: 9 } }, styles.company);
-    applicaStileRange(worksheet, { s: { r: 4, c: 0 }, e: { r: 4, c: 9 } }, styles.title);
-    applicaStileRange(worksheet, { s: { r: 5, c: 0 }, e: { r: 9, c: 9 } }, styles.subtitle);
-    applicaStileRange(worksheet, { s: { r: 6, c: 0 }, e: { r: 9, c: 9 } }, styles.summary);
-    applicaStileRange(worksheet, { s: { r: headerRow, c: 0 }, e: { r: headerRow, c: 9 } }, styles.tableHead);
-    lista.forEach((_, index) => applicaStileRange(worksheet, { s: { r: firstDataRow + index, c: 0 }, e: { r: firstDataRow + index, c: 9 } }, index % 2 === 0 ? styles.even : styles.odd));
-    applicaStileRange(worksheet, { s: { r: totalRow, c: 8 }, e: { r: totalRow, c: 9 } }, styles.total);
-    applicaStileRange(worksheet, { s: { r: footerStartRow, c: 0 }, e: { r: footerStartRow + 2, c: 9 } }, styles.footer);
-    if(logoDataUrl){ worksheet["A1"].c = [{ a: "TOP HOUSE", t: "Logo reale mantenuto nell'export PDF; Excel usa una testata brandizzata per compatibilità SheetJS." }]; }
-
-    const workbook = XLSX.utils.book_new();
-    workbook.Props = { Title: "INVITO A FATTURARE", Company: AZIENDA.ragioneSociale };
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Invito a fatturare");
-    XLSX.writeFile(workbook, nomeFile("xlsx"));
-}
-
-function esportaPdf(){
-    const lista = getContrattiFatturabili();
-    if(!assertExportPronto(lista)){ return; }
-
+function esportaPdf() {
+    const lista = pronto();
+    if (!lista) return;
+    if (!window.jspdf?.jsPDF) { UI().toast("Libreria PDF non caricata: ricarica la pagina.", "error"); return; }
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    const totale = calcolaTotale(lista);
+    const pdf = new jsPDF({ unit: "mm", format: "a4" });
+    const W = 210, M = 16;
+    const DARK = [11, 18, 32], GRAY = [100, 116, 139], ORANGE = [255, 123, 0], RED = [217, 4, 41], SOFT = [250, 248, 245], LINE = [231, 229, 228];
+    const lordo = lista.reduce((t, c) => t + importo(c), 0);
+    const f = calcoloFiscale(lordo);
+    const netto = $("modeFilter").value === "net";
+    const col = datiCollaboratore();
+    const nDoc = numeroDocumento();
+    const oggi = new Date().toLocaleDateString("it-IT");
+    const per = etichettaPeriodo();
 
-    if(logoDataUrl){ doc.addImage(logoDataUrl, "PNG", 14, 10, 24, 24); }
-    doc.setTextColor(8, 17, 32);
-    doc.setFontSize(18);
-    doc.text("INVITO A FATTURARE", 44, 18);
-    doc.setFontSize(10);
-    doc.text(AZIENDA.ragioneSociale, 44, 25);
-    doc.text(`${AZIENDA.sede} · P.IVA ${AZIENDA.partitaIva} · ${AZIENDA.email}`, 44, 30);
+    const gradiente = (x, y, w, h) => {
+        const passi = 60;
+        for (let i = 0; i < passi; i += 1) {
+            const t = i / (passi - 1);
+            pdf.setFillColor(Math.round(RED[0] + (ORANGE[0] - RED[0]) * t), Math.round(RED[1] + (ORANGE[1] - RED[1]) * t), Math.round(RED[2] + (ORANGE[2] - RED[2]) * t));
+            pdf.rect(x + (w / passi) * i, y, w / passi + 0.15, h, "F");
+        }
+    };
+    const etichetta = (t, x, y) => { pdf.setFont("helvetica", "bold"); pdf.setFontSize(7); pdf.setTextColor(...ORANGE); pdf.text(t.toUpperCase(), x, y, { charSpace: 0.4 }); };
 
-    doc.setFillColor(255, 123, 0);
-    doc.roundedRect(14, 40, 269, 18, 3, 3, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(11);
-    doc.text(`Venditore: ${vendorFilter.value}`, 19, 47);
-    doc.text(`Periodo: ${getPeriodoLabel()}`, 19, 53);
-    doc.text(`Totale contratti: ${lista.length}`, 155, 47);
-    doc.text(`Totale da fatturare: ${formatEuro(totale)}`, 155, 53);
+    // Intestazione
+    if (logoDataUrl) pdf.addImage(logoDataUrl, "PNG", M, 13, 62, 62 / logoRatio, "logo", "FAST");
+    else { pdf.setFont("helvetica", "bold"); pdf.setFontSize(18); pdf.setTextColor(...DARK); pdf.text("TOP HOUSE", M, 22); }
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(17); pdf.setTextColor(...DARK);
+    pdf.text("INVITO A FATTURARE", W - M, 19, { align: "right" });
+    pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(...GRAY);
+    pdf.text(`N. ${nDoc}   ·   Emesso il ${oggi}`, W - M, 25, { align: "right" });
+    gradiente(M, 32, W - 2 * M, 1.1);
 
-    doc.autoTable({
-        startY: 66,
-        head: [["N.", "Cliente", "Data Inserimento", "Partner", "Gestore", "Servizio", "Note", "Stato", "Data Esito", "Importo"]],
-        body: righeExport(lista),
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [8, 17, 32], textColor: [255, 255, 255] },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        columnStyles: { 6: { cellWidth: 45 }, 9: { halign: "right" } }
+    // Committente / collaboratore
+    const yB = 38, hB = 34, wB = (W - 2 * M - 6) / 2;
+    [[M, "Committente", [AZIENDA.ragioneSociale, AZIENDA.indirizzo, AZIENDA.citta, `P.IVA ${AZIENDA.partitaIva}`, `Codice SDI ${AZIENDA.sdi}`, AZIENDA.email]],
+     [M + wB + 6, "Collaboratore", [col.nome, col.indirizzo, col.cf ? `C.F. ${col.cf}` : "", col.piva ? `P.IVA ${col.piva}` : "", col.iban ? `IBAN ${col.iban}` : ""].filter(Boolean)]]
+        .forEach(([x, titolo, righe]) => {
+            pdf.setFillColor(...SOFT); pdf.setDrawColor(...LINE); pdf.roundedRect(x, yB, wB, hB, 2.5, 2.5, "FD");
+            etichetta(titolo, x + 5, yB + 6.5);
+            righe.forEach((r, i) => {
+                pdf.setFont("helvetica", i === 0 ? "bold" : "normal"); pdf.setFontSize(i === 0 ? 10 : 8.5); pdf.setTextColor(...(i === 0 ? DARK : [51, 65, 85]));
+                pdf.text(String(r), x + 5, yB + 12.5 + i * 4.3, { maxWidth: wB - 10 });
+            });
+        });
+
+    // Riepilogo
+    const yR = yB + hB + 6, wR = (W - 2 * M) / 3;
+    pdf.setDrawColor(...LINE); pdf.roundedRect(M, yR, W - 2 * M, 18, 2.5, 2.5, "S");
+    [["Periodo di competenza", per], ["Contratti inclusi", `${lista.reduce((t, c) => t + unita(c), 0)}`], ["Totale da fatturare", euroPdf(lordo)]].forEach(([t, v], i) => {
+        const x = M + wR * i + 5;
+        if (i) { pdf.setDrawColor(...LINE); pdf.line(M + wR * i, yR + 3, M + wR * i, yR + 15); }
+        etichetta(t, x, yR + 6.5);
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(i === 2 ? 13 : 11); pdf.setTextColor(...(i === 2 ? RED : DARK));
+        pdf.text(v, x, yR + 13.5);
     });
 
-    const finalY = doc.lastAutoTable.finalY + 8;
-    doc.setTextColor(8, 17, 32);
-    doc.setFontSize(12);
-    doc.text(`Totale contratti: ${lista.length}`, 14, finalY);
-    doc.text(`Totale da fatturare: ${formatEuro(totale)}`, 220, finalY);
-    doc.line(14, finalY + 20, 88, finalY + 20);
-    doc.text("Firma e timbro", 14, finalY + 26);
-    doc.setFontSize(9);
-    doc.setTextColor(107, 114, 128);
-    doc.text("TOP HOUSE S.R.L.S. - Documento generato dal gestionale TOP HOUSE", 14, 198);
-    doc.save(nomeFile("pdf"));
+    // Tabella
+    pdf.autoTable({
+        startY: yR + 25,
+        margin: { left: M, right: M, bottom: 24 },
+        head: [["#", "Cliente", "Inserimento", "Gestore", "Servizio", "Stato", "Importo"]],
+        body: lista.map((c, i) => [i + 1, `${c.cognome} ${c.nome}`.trim(), dataIt(c.dataInserimento), c.gestore, c.servizio, c.stato, euroPdf(importo(c))]),
+        theme: "plain",
+        styles: { font: "helvetica", fontSize: 8.5, cellPadding: { top: 2.6, bottom: 2.6, left: 2.5, right: 2.5 }, textColor: [30, 41, 59], lineColor: LINE, lineWidth: { bottom: 0.2 } },
+        headStyles: { fillColor: DARK, textColor: 255, fontStyle: "bold", fontSize: 8, lineWidth: 0 },
+        alternateRowStyles: { fillColor: SOFT },
+        columnStyles: { 0: { cellWidth: 9, textColor: GRAY }, 2: { cellWidth: 24 }, 5: { cellWidth: 20 }, 6: { halign: "right", cellWidth: 26, fontStyle: "bold" } },
+        didParseCell: (d) => {
+            if (d.section === "head" && d.column.index === 6) d.cell.styles.halign = "right";
+            if (d.section === "body" && lista[d.row.index]?.stato === "Storno") d.cell.styles.textColor = RED;
+        }
+    });
+
+    // Totali + istruzioni
+    let y = pdf.lastAutoTable.finalY + 7;
+    const altezza = netto ? 52 : 34;
+    if (y + altezza > 297 - 26) { pdf.addPage(); y = 20; }
+    const wT = 78, xT = W - M - wT;
+    const righe = netto
+        ? [["Compensi lordi", euroPdf(f.lordo)], ["Base imponibile (67%)", euroPdf(f.base)], ["INPS gestione separata (26,07%)", `- ${euroPdf(f.inps)}`], ["Imposta sostitutiva (5%)", `- ${euroPdf(f.imposta)}`], ["Netto stimato", euroPdf(f.netto)]]
+        : [["Compensi lordi", euroPdf(f.lordo)]];
+    righe.forEach(([t, v], i) => {
+        const yy = y + 4 + i * 6;
+        pdf.setFont("helvetica", i === righe.length - 1 && netto ? "bold" : "normal"); pdf.setFontSize(8.5); pdf.setTextColor(51, 65, 85);
+        pdf.text(t, xT, yy); pdf.text(v, W - M, yy, { align: "right" });
+    });
+    const yTot = y + 4 + righe.length * 6;
+    gradiente(xT, yTot, wT, 11);
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(9); pdf.setTextColor(255, 255, 255);
+    pdf.text("TOTALE DA FATTURARE", xT + 4, yTot + 7.1);
+    pdf.setFontSize(12); pdf.text(euroPdf(lordo), W - M - 4, yTot + 7.3, { align: "right" });
+
+    const wI = W - 2 * M - wT - 8;
+    etichetta("Istruzioni per la fattura", M, y + 4);
+    pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.2); pdf.setTextColor(51, 65, 85);
+    const istruzioni = [
+        `Intestare a ${AZIENDA.ragioneSociale}, ${AZIENDA.indirizzo}, ${AZIENDA.citta}`,
+        `P.IVA ${AZIENDA.partitaIva} · Codice destinatario SDI ${AZIENDA.sdi}`,
+        `Causale: compensi per attività di procacciamento d'affari – ${per}`,
+        `Indicare il riferimento ${nDoc} e il proprio IBAN per il pagamento.`
+    ];
+    let yi = y + 9.5;
+    istruzioni.forEach((r) => { const l = pdf.splitTextToSize(r, wI); pdf.text(l, M, yi); yi += l.length * 3.9 + 1.2; });
+    if (netto) {
+        pdf.setFontSize(7); pdf.setTextColor(...GRAY);
+        pdf.text(pdf.splitTextToSize("Il netto è una stima su base imponibile 67%, INPS 26,07% e imposta 5%: non sostituisce il calcolo del proprio commercialista.", wI), M, yi + 1);
+    }
+
+    // Firma
+    const yF = Math.max(yTot + 26, yi + 16);
+    if (yF < 297 - 26) {
+        pdf.setDrawColor(...LINE); pdf.line(W - M - 62, yF, W - M, yF);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(8); pdf.setTextColor(...GRAY);
+        pdf.text(`Per ${AZIENDA.ragioneSociale}`, W - M - 31, yF + 4.5, { align: "center" });
+    }
+
+    // Piè di pagina su ogni pagina
+    const pagine = pdf.getNumberOfPages();
+    for (let p = 1; p <= pagine; p += 1) {
+        pdf.setPage(p);
+        pdf.setDrawColor(...LINE); pdf.line(M, 284, W - M, 284);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(7); pdf.setTextColor(...GRAY);
+        pdf.text(`${AZIENDA.ragioneSociale} · ${AZIENDA.indirizzo}, ${AZIENDA.citta} · P.IVA ${AZIENDA.partitaIva} · ${AZIENDA.sito}`, M, 289);
+        pdf.text(`${nDoc} · Pagina ${p} di ${pagine}`, W - M, 289, { align: "right" });
+    }
+    pdf.save(nomeFile("pdf"));
+    UI().toast("PDF pronto");
 }
 
-async function inizializza(){
-    contratti = getContrattiLocali().map(normalizzaContratto);
+function esportaExcel() {
+    const lista = pronto();
+    if (!lista) return;
+    if (!window.XLSX) { UI().toast("Libreria Excel non caricata: ricarica la pagina.", "error"); return; }
+    const lordo = lista.reduce((t, c) => t + importo(c), 0);
+    const f = calcoloFiscale(lordo);
+    const col = datiCollaboratore();
+    const righe = [
+        ["INVITO A FATTURARE", "", "", "", "", "", numeroDocumento()],
+        [`${AZIENDA.ragioneSociale} · ${AZIENDA.indirizzo}, ${AZIENDA.citta} · P.IVA ${AZIENDA.partitaIva} · SDI ${AZIENDA.sdi}`],
+        [`Collaboratore: ${col.nome}${col.cf ? ` · C.F. ${col.cf}` : ""}${col.piva ? ` · P.IVA ${col.piva}` : ""}`],
+        [`Periodo: ${etichettaPeriodo()}`],
+        [],
+        ["#", "Cliente", "Inserimento", "Gestore", "Servizio", "Stato", "Importo €"],
+        ...lista.map((c, i) => [i + 1, `${c.cognome} ${c.nome}`.trim(), dataIt(c.dataInserimento), c.gestore, c.servizio, c.stato, Math.round(importo(c) * 100) / 100]),
+        [],
+        ["", "", "", "", "", "Totale da fatturare", Math.round(lordo * 100) / 100]
+    ];
+    if ($("modeFilter").value === "net") {
+        righe.push(["", "", "", "", "", "INPS 26,07% (stima)", -Math.round(f.inps * 100) / 100]);
+        righe.push(["", "", "", "", "", "Imposta 5% (stima)", -Math.round(f.imposta * 100) / 100]);
+        righe.push(["", "", "", "", "", "Netto stimato", Math.round(f.netto * 100) / 100]);
+    }
+    const ws = window.XLSX.utils.aoa_to_sheet(righe);
+    ws["!cols"] = [{ wch: 5 }, { wch: 32 }, { wch: 13 }, { wch: 16 }, { wch: 14 }, { wch: 22 }, { wch: 16 }];
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "Invito a fatturare");
+    window.XLSX.writeFile(wb, nomeFile("xlsx"));
+}
+
+async function segnaPagati() {
+    const lista = selezionati();
+    if (!lista.length) { UI().toast("Seleziona prima i contratti pagati.", "info"); return; }
+    const tot = lista.reduce((t, c) => t + importo(c), 0);
+    if (!(await UI().conferma(`Segnare ${lista.length} contratti di ${$("vendorFilter").value} come “Pagato” (${formatEuro(tot)})?`, { titolo: "Pagamento venditore", ok: "Segna come pagati" }))) return;
+    try {
+        const batch = writeBatch(db);
+        lista.forEach((c) => batch.set(doc(db, "contracts", c.key), { pagamentoVenditore: "Pagato", updatedAt: serverTimestamp() }, { merge: true }));
+        await batch.commit();
+        lista.forEach((c) => { c.pagamentoVenditore = "Pagato"; delete scelte[c.key]; });
+        salvaScelte();
+        // aggiorna anche la copia locale usata dalle altre pagine
+        try {
+            const cache = JSON.parse(localStorage.getItem("contrattiTopHouse")) || [];
+            const chiavi = new Set(lista.map((c) => c.key));
+            localStorage.setItem("contrattiTopHouse", JSON.stringify(cache.map((x) => chiavi.has(testo(x.firestoreId || x.id)) ? { ...x, pagamentoVenditore: "Pagato" } : x)));
+        } catch (e) { /* ignore */ }
+        // dopo il pagamento restano visibili ma non più selezionati
+        lista.forEach((c) => { scelte[c.key] = false; });
+        salvaScelte();
+        render();
+        UI().toast(`${lista.length} contratti segnati come pagati`);
+    } catch (e) {
+        console.error(e);
+        UI().toast("Non sono riuscito a salvare: riprova.", "error");
+    }
+}
+
+// ---------- Avvio ----------
+function popolaVenditori() {
+    const sel = $("vendorFilter");
+    const corrente = sel.value;
+    const nomi = [...new Set([...venditori, ...contratti.map((c) => c.venditore)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
+    sel.innerHTML = `<option value="">Seleziona venditore</option>` + nomi.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    if (corrente) sel.value = corrente;
+}
+
+function collega() {
+    $("vendorFilter").addEventListener("change", () => { caricaDatiVenditore($("vendorFilter").value); render(); });
+    $("monthFilter").addEventListener("change", () => {
+        if ($("monthFilter").value) { $("dateFromFilter").value = ""; $("dateToFilter").value = ""; ["dateFromFilter", "dateToFilter"].forEach((id) => $(id).dispatchEvent(new Event("input"))); }
+        render();
+    });
+    ["dateFromFilter", "dateToFilter"].forEach((id) => $(id).addEventListener("change", () => {
+        if ($(id).value && $("monthFilter").value) { $("monthFilter").value = ""; $("monthFilter").dispatchEvent(new Event("input")); }
+        render();
+    }));
+    $("modeFilter").addEventListener("change", render);
+    $("resetFilters").addEventListener("click", () => {
+        ["vendorFilter", "monthFilter", "dateFromFilter", "dateToFilter"].forEach((id) => { $(id).value = ""; });
+        $("modeFilter").value = "gross";
+        render();
+    });
+    $("invoicePreviewBody").addEventListener("change", (e) => {
+        const chk = e.target.closest("input[type=checkbox]");
+        if (!chk) return;
+        const key = chk.closest("tr").dataset.key;
+        const c = contratti.find((x) => x.key === key);
+        if (c && chk.checked === predefinito(c)) delete scelte[key]; else scelte[key] = chk.checked;
+        salvaScelte();
+        render();
+    });
+    $("selectAll").addEventListener("click", () => { listaPeriodo().filter((c) => !escluso(c)).forEach((c) => { scelte[c.key] = true; }); salvaScelte(); render(); });
+    $("selectNone").addEventListener("click", () => { listaPeriodo().forEach((c) => { scelte[c.key] = false; }); salvaScelte(); render(); });
+    $("markPaid").addEventListener("click", segnaPagati);
+    $("exportPdf").addEventListener("click", esportaPdf);
+    $("exportExcel").addEventListener("click", esportaExcel);
+    $("vendorDataForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const v = $("vendorFilter").value;
+        if (!v) { UI().toast("Scegli prima un venditore.", "info"); return; }
+        const dati = { ragioneSociale: $("vdNome").value.trim(), codiceFiscale: $("vdCf").value.trim().toUpperCase(), partitaIva: $("vdPiva").value.trim(), indirizzo: $("vdIndirizzo").value.trim(), iban: $("vdIban").value.replace(/\s/g, "").toUpperCase() };
+        try {
+            await setDoc(doc(db, "vendorProfiles", slug(v)), { nome: v, fatturazione: dati, updatedAt: serverTimestamp() }, { merge: true });
+            datiVenditore[v] = dati;
+            UI().toast(`Dati di ${v} salvati`);
+        } catch (err) { console.error(err); UI().toast("Dati non salvati.", "error"); }
+    });
+}
+
+async function avvia() {
+    try { contratti = (JSON.parse(localStorage.getItem("contrattiTopHouse")) || []).map(normalizza); } catch (e) { contratti = []; }
+    collega();
     popolaVenditori();
-    renderAnteprima();
-    await Promise.all([
-        readCollection("contracts").then(dati => { contratti = dati.map(normalizzaContratto); popolaVenditori(); renderAnteprima(); }).catch(() => {}),
-        caricaLogo()
-    ]);
+    render();
+    caricaLogo();
+    const stato = $("firebaseStatus");
+    try {
+        const [dati, nomi] = await Promise.all([readCollection("contracts"), readVendorNames([]).catch(() => ({ tutti: [] }))]);
+        contratti = dati.map(normalizza);
+        venditori = nomi.tutti || [];
+        popolaVenditori();
+        stato.textContent = `Online · ${contratti.length} contratti`;
+        stato.className = "firebase-status online";
+    } catch (e) {
+        console.error(e);
+        stato.textContent = "Firebase non raggiungibile: dati dall'ultima copia salvata";
+        stato.className = "firebase-status error";
+    }
+    caricaDatiVenditore($("vendorFilter").value);
+    render();
 }
 
-vendorFilter.addEventListener("change", renderAnteprima);
-monthFilter.addEventListener("change", applicaMeseRapido);
-dateFrom.addEventListener("change", renderAnteprima);
-dateTo.addEventListener("change", renderAnteprima);
-document.getElementById("resetFilters").addEventListener("click", resetFiltri);
-document.getElementById("exportExcel").addEventListener("click", esportaExcel);
-document.getElementById("exportPdf").addEventListener("click", esportaPdf);
-
-inizializza();
+avvia();

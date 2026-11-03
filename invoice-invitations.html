@@ -5,123 +5,123 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Inviti a fatturare - Top House Gestionale</title>
-    <link rel="stylesheet" href="css/style.css?v=4000">
-    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/style.css?v=4100">
+    <link rel="stylesheet" href="css/theme.css?v=4100">
+    <link rel="stylesheet" href="css/inviti.css?v=4100">
 </head>
 
-<body>
+<body class="page-inviti">
     <div id="sidebarContainer"></div>
 
     <main class="main">
         <div class="header">
             <div>
                 <h1>Inviti a fatturare</h1>
-                <span>Esporta i contratti per venditore</span>
+                <span>Scegli venditore e periodo, controlla i contratti ed esporta l'invito in PDF</span>
+            </div>
+            <div class="header-tools">
+                <button type="button" class="th-btn ghost" id="exportExcel">⬇ Excel</button>
+                <button type="button" class="th-btn primary" id="exportPdf">⬇ Esporta PDF</button>
             </div>
         </div>
 
-        <section class="box full-box invoice-hero">
-            <div class="invoice-brand">
-                <img src="assets/logo-casa.png" alt="TOP HOUSE Logo">
-                <div>
-                    <h3>TOP HOUSE S.R.L.S.</h3>
-                    <p>Viale Lombardia 30, Busto Arsizio · P.IVA 03949040129 · informazioni.th@gmail.com</p>
-                </div>
-            </div>
-
-            <div class="table-actions filters-area invoice-filters">
-                <select id="vendorFilter" aria-label="Seleziona venditore">
-                    <option value="">Seleziona venditore</option>
-                </select>
-
-                <select id="monthFilter" aria-label="Mese rapido">
-                    <option value="">Tutte le mensilità</option>
-                    <option value="2026-01">Gennaio 2026</option>
-                    <option value="2026-02">Febbraio 2026</option>
-                    <option value="2026-03">Marzo 2026</option>
-                    <option value="2026-04">Aprile 2026</option>
-                    <option value="2026-05">Maggio 2026</option>
-                    <option value="2026-06">Giugno 2026</option>
-                    <option value="2026-07">Luglio 2026</option>
-                    <option value="2026-08">Agosto 2026</option>
-                    <option value="2026-09">Settembre 2026</option>
-                    <option value="2026-10">Ottobre 2026</option>
-                    <option value="2026-11">Novembre 2026</option>
-                    <option value="2026-12">Dicembre 2026</option>
-                </select>
-
-                <div class="form-field compact-field">
-                    <label>Data da</label>
-                    <input type="date" id="dateFrom">
-                </div>
-
-                <div class="form-field compact-field">
-                    <label>Data a</label>
-                    <input type="date" id="dateTo">
-                </div>
-
-                <button type="button" class="mini-btn dark" id="resetFilters">Reset</button>
-                <button type="button" class="mini-btn" id="exportExcel">Esporta Excel</button>
-                <button type="button" class="mini-btn" id="exportPdf">Esporta PDF</button>
+        <section class="box th-inv-params">
+            <div class="th-filters filters-area" id="invoiceFilters">
+                <label class="th-field">
+                    <span>Venditore</span>
+                    <select id="vendorFilter"><option value="">Seleziona venditore</option></select>
+                </label>
+                <label class="th-field">
+                    <span>Mese</span>
+                    <select id="monthFilter">
+                        <option value="">Periodo libero</option>
+                        <option value="2026-01">Gennaio 2026</option>
+                    </select>
+                </label>
+                <label class="th-field">
+                    <span>Dal</span>
+                    <input type="date" id="dateFromFilter">
+                </label>
+                <label class="th-field">
+                    <span>Al</span>
+                    <input type="date" id="dateToFilter">
+                </label>
+                <label class="th-field">
+                    <span>Importo nell'invito</span>
+                    <select id="modeFilter">
+                        <option value="gross">Lordo</option>
+                        <option value="net">Lordo + netto stimato (INPS e imposta)</option>
+                    </select>
+                </label>
+                <button type="button" class="th-btn ghost" id="resetFilters">Reset filtri</button>
             </div>
         </section>
 
-        <section class="cards invoice-summary-cards">
-            <div class="card"><h4>Venditore</h4><p id="selectedVendorLabel">-</p></div>
-            <div class="card"><h4>Periodo</h4><p id="selectedPeriodLabel">-</p></div>
-            <div class="card"><h4>Totale contratti</h4><p id="totalContracts">0</p></div>
-            <div class="card"><h4>Totale da fatturare</h4><p id="totalAmount">0,00€</p></div>
+        <section class="cards th-inv-cards">
+            <div class="card"><h4>Venditore</h4><p id="selectedVendorLabel">—</p><small id="selectedPeriodLabel">Scegli il periodo</small></div>
+            <div class="card"><h4>Contratti inclusi</h4><p id="totalContracts">0</p><small id="totalContractsSub">&nbsp;</small></div>
+            <div class="card highlight"><h4>Da fatturare (lordo)</h4><p id="totalAmount">0,00€</p><small id="totalAmountSub">&nbsp;</small></div>
+            <div class="card"><h4>Netto stimato</h4><p id="netAmount">0,00€</p><small>INPS 26,07% e imposta 5% su base 67%</small></div>
         </section>
 
-        <section class="box full-box">
-            <div class="section-title">
-                <div>
-                    <h3>📋 Anteprima invito a fatturare</h3>
-                    <p>Mostra tutti i contratti del venditore e periodo selezionati. Seleziona quelli da includere nell’export.</p>
+        <section class="th-inv-layout">
+            <div class="box">
+                <div class="section-title">
+                    <div>
+                        <h3>Contratti del periodo</h3>
+                        <p id="firebaseStatus" class="firebase-status">Caricamento contratti…</p>
+                    </div>
+                    <div class="th-register-tools">
+                        <button type="button" class="th-btn ghost" id="selectAll">Seleziona tutti</button>
+                        <button type="button" class="th-btn ghost" id="selectNone">Nessuno</button>
+                        <button type="button" class="th-btn ghost" id="markPaid" title="Imposta “Pagato” come pagamento venditore sui contratti selezionati">✓ Segna come pagati</button>
+                    </div>
                 </div>
+                <div class="table-wrapper th-table-wrap">
+                    <table class="th-table th-inv-table">
+                        <thead>
+                            <tr>
+                                <th class="col-check"></th>
+                                <th>Cliente</th>
+                                <th>Inserimento</th>
+                                <th>Partner</th>
+                                <th>Gestore</th>
+                                <th>Servizio</th>
+                                <th>Stato</th>
+                                <th>Pag. venditore</th>
+                                <th class="num">Importo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invoicePreviewBody"></tbody>
+                        <tfoot id="invoicePreviewFoot"></tfoot>
+                    </table>
+                </div>
+                <p class="th-inv-legend">Selezionati in automatico i contratti validi non ancora pagati. I KO non entrano nell'invito; gli storni vengono scalati.</p>
             </div>
 
-            <div class="table-wrapper">
-                <table class="contracts-table invoice-preview-table">
-                    <thead>
-                        <tr>
-                            <th>Includi</th>
-                            <th>N.</th>
-                            <th>Nome e Cognome Cliente</th>
-                            <th>Data Inserimento</th>
-                            <th>Partner</th>
-                            <th>Gestore</th>
-                            <th>Servizio</th>
-                            <th>Note</th>
-                            <th>Stato</th>
-                            <th>Data Esito</th>
-                            <th>Gettone venditore / Importo da fatturare</th>
-                        </tr>
-                    </thead>
-                    <tbody id="invoicePreviewBody"></tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="10">Totale da fatturare</td>
-                            <td id="tableTotalAmount">0,00€</td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
+            <aside class="box th-inv-side">
+                <h3>Dati del collaboratore</h3>
+                <p class="muted">Compaiono nell'intestazione del PDF. Si salvano per ogni venditore.</p>
+                <form id="vendorDataForm" class="th-inv-vendor">
+                    <label>Nome o ragione sociale<input id="vdNome" autocomplete="off"></label>
+                    <label>Codice fiscale<input id="vdCf" autocomplete="off"></label>
+                    <label>Partita IVA<input id="vdPiva" autocomplete="off"></label>
+                    <label>Indirizzo<input id="vdIndirizzo" autocomplete="off"></label>
+                    <label>IBAN<input id="vdIban" autocomplete="off"></label>
+                    <button type="submit" class="th-btn small">Salva dati</button>
+                </form>
+                <div class="th-inv-tax" id="taxBox"></div>
+            </aside>
         </section>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
-    <script src="js/ui-state.js?v=4000"></script>
-    <script src="js/menu.js?v=4000"></script>
-    <script type="module" src="js/auth-guard.js?v=4000"></script>
-    <script type="module" src="js/invoice-invitations.js?v=4000"></script>
-    <script src="js/invoice-invitations-selection.js?v=4000"></script>
-    <script src="js/invoice-excel-empty-fix.js?v=4000"></script>
-    <script src="js/invoice-selection-default.js?v=4000"></script>
-    <script src="js/invoice-pdf-tax-fix.js?v=4000"></script>
-    <script src="js/invoice-tax.js?v=4000"></script>
+    <script src="js/ui-state.js?v=4100"></script>
+    <script src="js/menu.js?v=4100"></script>
+    <script type="module" src="js/auth-guard.js?v=4100"></script>
+    <script type="module" src="js/invoice-invitations.js?v=4100"></script>
 </body>
 
 </html>

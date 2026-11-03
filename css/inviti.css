@@ -1,0 +1,29 @@
+/* Inviti a fatturare */
+.th-inv-params{padding:16px 18px}
+.th-inv-params .th-filters{align-items:flex-end;margin:0}
+.th-field{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:700;color:var(--th-muted);text-transform:uppercase;letter-spacing:.03em}
+.th-field select,.th-field input{min-width:170px;text-transform:none;letter-spacing:0;font-weight:600}
+.th-inv-cards{margin-top:14px}
+.th-inv-layout{display:grid;grid-template-columns:1fr 300px;gap:16px;margin-top:16px;align-items:start}
+.th-table.th-inv-table{min-width:0}
+.th-inv-table tr.row-ko td{opacity:.55}
+.th-inv-legend{font-size:12px;color:var(--th-muted);margin-top:10px}
+.th-pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f1f5f9;color:#475569}
+.th-pill.tone-positive{background:var(--th-pos-bg);color:#166534}
+.th-pill.tone-negative{background:var(--th-neg-bg);color:#991b1b}
+.th-pill.tone-warning{background:var(--th-warn-bg);color:#9a3412}
+.th-inv-side{position:sticky;top:16px}
+.th-inv-side h3{font-size:16px}
+.th-inv-side .muted{font-size:12.5px;margin:4px 0 12px}
+.th-inv-vendor{display:flex;flex-direction:column;gap:9px}
+.th-inv-vendor label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:var(--th-ink-2)}
+.th-inv-vendor input{padding:9px 11px;border:1px solid var(--th-line);border-radius:9px;font-size:13px;outline:none}
+.th-inv-vendor input:focus{border-color:var(--th-orange);box-shadow:0 0 0 3px rgba(255,123,0,.15)}
+.th-inv-vendor.disabled{opacity:.5;pointer-events:none}
+.th-inv-vendor .th-btn{align-self:flex-start;margin-top:2px}
+.th-inv-tax{margin-top:18px;padding-top:14px;border-top:1px solid var(--th-line)}
+.th-inv-tax h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--th-muted);margin-bottom:8px}
+.th-inv-tax dl{display:grid;grid-template-columns:1fr auto;gap:6px 10px;font-size:13px}
+.th-inv-tax dd{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.th-inv-tax .tot{padding-top:6px;border-top:1px solid var(--th-line);color:var(--th-red);font-weight:800}
+@media (max-width:1100px){.th-inv-layout{grid-template-columns:1fr}.th-inv-side{position:static}}
