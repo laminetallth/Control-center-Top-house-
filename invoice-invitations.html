@@ -5,9 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Inviti a fatturare - Top House Gestionale</title>
-    <link rel="stylesheet" href="css/style.css?v=4100">
-    <link rel="stylesheet" href="css/theme.css?v=4100">
-    <link rel="stylesheet" href="css/inviti.css?v=4100">
+    <link rel="stylesheet" href="css/style.css?v=4200">
+    <link rel="stylesheet" href="css/theme.css?v=4200">
+    <link rel="stylesheet" href="css/inviti.css?v=4200">
 </head>
 
 <body class="page-inviti">
@@ -61,7 +61,7 @@
             <div class="card"><h4>Venditore</h4><p id="selectedVendorLabel">—</p><small id="selectedPeriodLabel">Scegli il periodo</small></div>
             <div class="card"><h4>Contratti inclusi</h4><p id="totalContracts">0</p><small id="totalContractsSub">&nbsp;</small></div>
             <div class="card highlight"><h4>Da fatturare (lordo)</h4><p id="totalAmount">0,00€</p><small id="totalAmountSub">&nbsp;</small></div>
-            <div class="card"><h4>Netto stimato</h4><p id="netAmount">0,00€</p><small>INPS 26,07% e imposta 5% su base 67%</small></div>
+            <div class="card"><h4>Da pagare al venditore</h4><p id="payAmount">0,00€</p><small id="payAmountSub">Netto stimato 0,00€</small></div>
         </section>
 
         <section class="th-inv-layout">
@@ -97,6 +97,34 @@
                     </table>
                 </div>
                 <p class="th-inv-legend">Selezionati in automatico i contratti validi non ancora pagati. I KO non entrano nell'invito; gli storni vengono scalati.</p>
+
+                <div class="th-inv-extra">
+                    <div class="th-inv-extra-head">
+                        <h3>Bonus, rimborsi e trattenute</h3>
+                        <p>Bonus e rimborsi si aggiungono alla fattura. Restituzioni di debiti e anticipi non vanno in fattura: si scalano dal pagamento.</p>
+                    </div>
+                    <form class="th-inv-extra-form" id="extraForm">
+                        <select id="extraTipo" aria-label="Tipo di voce">
+                            <optgroup label="In fattura (+)">
+                                <option value="bonus">Bonus</option>
+                                <option value="premio">Premio / gara</option>
+                                <option value="rimborso">Rimborso spese</option>
+                                <option value="rettifica">Rettifica (+ o −)</option>
+                            </optgroup>
+                            <optgroup label="Trattenuta sul pagamento (−)">
+                                <option value="debito">Restituzione debito</option>
+                                <option value="anticipo">Anticipo già versato</option>
+                                <option value="trattenuta">Altra trattenuta</option>
+                            </optgroup>
+                        </select>
+                        <input type="text" id="extraDescrizione" placeholder="Descrizione (es. Bonus 10 contratti, rata prestito 2/5)" autocomplete="off">
+                        <input type="text" id="extraImporto" placeholder="Importo €" inputmode="decimal" autocomplete="off">
+                        <button type="submit" class="th-btn primary">Aggiungi</button>
+                    </form>
+                    <table class="th-mini-table th-inv-extra-table">
+                        <tbody id="extraBody"></tbody>
+                    </table>
+                </div>
             </div>
 
             <aside class="box th-inv-side">
@@ -118,10 +146,10 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
-    <script src="js/ui-state.js?v=4100"></script>
-    <script src="js/menu.js?v=4100"></script>
-    <script type="module" src="js/auth-guard.js?v=4100"></script>
-    <script type="module" src="js/invoice-invitations.js?v=4100"></script>
+    <script src="js/ui-state.js?v=4200"></script>
+    <script src="js/menu.js?v=4200"></script>
+    <script type="module" src="js/auth-guard.js?v=4200"></script>
+    <script type="module" src="js/invoice-invitations.js?v=4200"></script>
 </body>
 
 </html>

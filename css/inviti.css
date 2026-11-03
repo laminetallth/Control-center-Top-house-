@@ -27,3 +27,15 @@
 .th-inv-tax dd{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 .th-inv-tax .tot{padding-top:6px;border-top:1px solid var(--th-line);color:var(--th-red);font-weight:800}
 @media (max-width:1100px){.th-inv-layout{grid-template-columns:1fr}.th-inv-side{position:static}}
+.th-inv-extra{margin-top:20px;padding-top:16px;border-top:1px solid var(--th-line)}
+.th-inv-extra-head h3{font-size:16px}
+.th-inv-extra-head p{font-size:12.5px;color:var(--th-muted);margin:4px 0 10px}
+.th-inv-extra-form{display:grid;grid-template-columns:210px 1fr 120px auto;gap:8px;margin-bottom:10px}
+.th-inv-extra-form select,.th-inv-extra-form input{padding:9px 11px;border:1px solid var(--th-line);border-radius:9px;font-size:13px;background:#fff;outline:none}
+.th-inv-extra-form select:focus,.th-inv-extra-form input:focus{border-color:var(--th-orange);box-shadow:0 0 0 3px rgba(255,123,0,.15)}
+.th-inv-extra-form.disabled{opacity:.5;pointer-events:none}
+.th-inv-extra-table td small{display:block;color:var(--th-muted);font-size:11px}
+.th-inv-extra-table .neg{color:var(--th-neg)}
+@media (max-width:900px){.th-inv-extra-form{grid-template-columns:1fr 1fr}}
+.th-inv-table th,.th-inv-table td{white-space:normal;padding-left:9px;padding-right:9px}
+.th-inv-table .num{white-space:nowrap}

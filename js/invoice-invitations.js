@@ -15,6 +15,15 @@ const AZIENDA = {
 };
 const FISCO = { base: 0.67, inps: 0.2607, imposta: 0.05 };
 const SEL_KEY = "th:invito:selezione";
+const TIPI_VOCE = {
+    bonus: { label: "Bonus", segno: 1, fattura: true },
+    premio: { label: "Premio / gara", segno: 1, fattura: true },
+    rimborso: { label: "Rimborso spese", segno: 1, fattura: true },
+    rettifica: { label: "Rettifica", segno: 0, fattura: true },
+    debito: { label: "Restituzione debito", segno: -1, fattura: false },
+    anticipo: { label: "Anticipo già versato", segno: -1, fattura: false },
+    trattenuta: { label: "Trattenuta", segno: -1, fattura: false }
+};
 
 const $ = (id) => document.getElementById(id);
 const UI = () => window.TopHouseUI || { toast: (m) => console.log(m), conferma: async (m) => window.confirm(m) };
@@ -38,6 +47,7 @@ let logoDataUrl = "";
 let logoRatio = 1200 / 227;
 let datiVenditore = {};
 let scelte = leggiScelte(); // firestoreId -> true/false (scelte manuali)
+const vociCache = {};        // chiave invito -> [voci]
 
 function leggiScelte() { try { return JSON.parse(localStorage.getItem(SEL_KEY)) || {}; } catch (e) { return {}; } }
 function salvaScelte() { try { localStorage.setItem(SEL_KEY, JSON.stringify(scelte)); } catch (e) { /* ignore */ } }
@@ -106,6 +116,57 @@ function calcoloFiscale(lordo) {
     return { lordo, base, inps, imposta, netto: lordo - inps - imposta };
 }
 
+// ---------- Bonus, rimborsi e trattenute ----------
+function chiaveInvito() {
+    const v = $("vendorFilter").value;
+    if (!v) return "";
+    const { da, a } = periodo();
+    return `${slug(v)}__${da || "inizio"}__${a || "fine"}`;
+}
+const voci = () => vociCache[chiaveInvito()] || [];
+function valoreVoce(x) {
+    const t = TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica;
+    return t.segno === 0 ? num(x.importo) : t.segno * Math.abs(num(x.importo));
+}
+function totali(lista) {
+    const compensi = lista.reduce((t, c) => t + importo(c), 0);
+    const vv = voci();
+    const inFattura = vv.filter((x) => (TIPI_VOCE[x.tipo] || {}).fattura !== false).reduce((t, x) => t + valoreVoce(x), 0);
+    const trattenute = -vv.filter((x) => (TIPI_VOCE[x.tipo] || {}).fattura === false).reduce((t, x) => t + valoreVoce(x), 0);
+    const daFatturare = compensi + inFattura;
+    const f = calcoloFiscale(daFatturare);
+    return { compensi, inFattura, trattenute, daFatturare, f, daPagare: daFatturare - trattenute, nettoPagare: f.netto - trattenute, voci: vv };
+}
+async function caricaVoci() {
+    const k = chiaveInvito();
+    if (!k || vociCache[k]) return;
+    vociCache[k] = [];
+    try {
+        const s = await getDoc(doc(db, "invitiVoci", k));
+        vociCache[k] = s.exists() ? (s.data().voci || []) : [];
+    } catch (e) { console.warn(e); }
+    render();
+}
+async function salvaVoci() {
+    const k = chiaveInvito();
+    const { da, a } = periodo();
+    await setDoc(doc(db, "invitiVoci", k), { venditore: $("vendorFilter").value, da, a, voci: vociCache[k] || [], updatedAt: serverTimestamp() });
+}
+function renderVoci() {
+    const body = $("extraBody");
+    const v = $("vendorFilter").value;
+    $("extraForm").classList.toggle("disabled", !v);
+    const vv = voci();
+    body.innerHTML = vv.length ? vv.map((x) => {
+        const t = TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica;
+        const val = valoreVoce(x);
+        return `<tr><td><span class="th-pill ${t.fattura ? "tone-positive" : "tone-negative"}">${esc(t.label)}</span></td>
+            <td>${esc(x.descrizione) || "<span class='muted'>—</span>"}<small>${t.fattura ? "in fattura" : "scalata dal pagamento"}</small></td>
+            <td class="num ${val < 0 ? "neg" : ""}">${val > 0 ? "+" : ""}${formatEuro(val)}</td>
+            <td class="num"><button type="button" class="th-icon-btn danger" data-del-voce="${esc(x.id)}" title="Elimina">🗑</button></td></tr>`;
+    }).join("") : `<tr><td colspan="4" class="th-empty">${v ? "Nessun bonus o trattenuta per questo invito." : "Scegli un venditore."}</td></tr>`;
+}
+
 // ---------- Render ----------
 function tono(stato) {
     if (stato === "OK" || stato === "Pagato") return "positive";
@@ -115,17 +176,19 @@ function tono(stato) {
 function render() {
     const lista = listaPeriodo();
     const scelti = lista.filter(incluso);
-    const lordo = scelti.reduce((t, c) => t + importo(c), 0);
-    const f = calcoloFiscale(lordo);
+    const T = totali(scelti);
+    const lordo = T.compensi;
+    const f = T.f;
     const v = $("vendorFilter").value;
 
     $("selectedVendorLabel").textContent = v || "—";
     $("selectedPeriodLabel").textContent = v ? etichettaPeriodo() : "Scegli un venditore";
     $("totalContracts").textContent = scelti.reduce((t, c) => t + unita(c), 0);
     $("totalContractsSub").textContent = lista.length ? `${scelti.length} righe su ${lista.length} nel periodo` : " ";
-    $("totalAmount").textContent = formatEuro(lordo);
-    $("totalAmountSub").textContent = v ? numeroDocumento() : " ";
-    $("netAmount").textContent = formatEuro(f.netto);
+    $("totalAmount").textContent = formatEuro(T.daFatturare);
+    $("totalAmountSub").textContent = v ? `${numeroDocumento()}${T.inFattura ? ` · bonus ${formatEuro(T.inFattura)}` : ""}` : " ";
+    $("payAmount").textContent = formatEuro(T.daPagare);
+    $("payAmountSub").textContent = `Netto stimato ${formatEuro(T.nettoPagare)}${T.trattenute ? ` · trattenute ${formatEuro(T.trattenute)}` : ""}`;
 
     const body = $("invoicePreviewBody");
     if (!v) body.innerHTML = `<tr><td colspan="9" class="th-empty">Scegli un venditore per vedere i suoi contratti.</td></tr>`;
@@ -149,12 +212,15 @@ function render() {
     $("taxBox").innerHTML = `
         <h4>Calcolo stimato</h4>
         <dl>
-            <dt>Compensi lordi</dt><dd>${formatEuro(f.lordo)}</dd>
-            <dt>Base imponibile 67%</dt><dd>${formatEuro(f.base)}</dd>
-            <dt>INPS 26,07%</dt><dd>−${formatEuro(f.inps)}</dd>
+            <dt>Compensi contratti</dt><dd>${formatEuro(T.compensi)}</dd>
+            ${T.inFattura ? `<dt>Bonus e rimborsi</dt><dd>${T.inFattura > 0 ? "+" : ""}${formatEuro(T.inFattura)}</dd>` : ""}
+            <dt><strong>Da fatturare</strong></dt><dd>${formatEuro(T.daFatturare)}</dd>
+            <dt>INPS 26,07% su base 67%</dt><dd>−${formatEuro(f.inps)}</dd>
             <dt>Imposta 5%</dt><dd>−${formatEuro(f.imposta)}</dd>
-            <dt class="tot">Netto stimato</dt><dd class="tot">${formatEuro(f.netto)}</dd>
+            ${T.trattenute ? `<dt>Trattenute</dt><dd>−${formatEuro(T.trattenute)}</dd>` : ""}
+            <dt class="tot">Netto stimato da ricevere</dt><dd class="tot">${formatEuro(T.nettoPagare)}</dd>
         </dl>`;
+    renderVoci();
     renderDatiVenditore();
 }
 
@@ -195,7 +261,7 @@ async function caricaLogo() {
 function pronto() {
     if (!$("vendorFilter").value) { UI().toast("Scegli prima un venditore.", "info"); return null; }
     const s = selezionati();
-    if (!s.length) { UI().toast("Seleziona almeno un contratto da includere.", "info"); return null; }
+    if (!s.length && !voci().length) { UI().toast("Seleziona almeno un contratto o aggiungi un bonus.", "info"); return null; }
     return s;
 }
 function nomeFile(ext) {
@@ -216,8 +282,9 @@ function esportaPdf() {
     const pdf = new jsPDF({ unit: "mm", format: "a4" });
     const W = 210, M = 16;
     const DARK = [11, 18, 32], GRAY = [100, 116, 139], ORANGE = [255, 123, 0], RED = [217, 4, 41], SOFT = [250, 248, 245], LINE = [231, 229, 228];
-    const lordo = lista.reduce((t, c) => t + importo(c), 0);
-    const f = calcoloFiscale(lordo);
+    const T = totali(lista);
+    const lordo = T.daFatturare;
+    const f = T.f;
     const netto = $("modeFilter").value === "net";
     const col = datiCollaboratore();
     const nDoc = numeroDocumento();
@@ -284,17 +351,41 @@ function esportaPdf() {
         }
     });
 
+    // Bonus, rimborsi e trattenute
+    let yV = pdf.lastAutoTable.finalY;
+    if (T.voci.length) {
+        pdf.autoTable({
+            startY: yV + 6,
+            margin: { left: M, right: M, bottom: 24 },
+            head: [["Voce", "Descrizione", "Dove", "Importo"]],
+            body: T.voci.map((x) => {
+                const t = TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica;
+                const val = valoreVoce(x);
+                return [t.label, x.descrizione || "", t.fattura ? "In fattura" : "Scalata dal pagamento", `${val > 0 ? "+ " : val < 0 ? "- " : ""}${euroPdf(Math.abs(val))}`];
+            }),
+            theme: "plain",
+            styles: { font: "helvetica", fontSize: 8.5, cellPadding: { top: 2.4, bottom: 2.4, left: 2.5, right: 2.5 }, textColor: [30, 41, 59], lineColor: LINE, lineWidth: { bottom: 0.2 } },
+            headStyles: { fillColor: [255, 244, 230], textColor: DARK, fontStyle: "bold", fontSize: 8, lineWidth: 0 },
+            columnStyles: { 0: { cellWidth: 42, fontStyle: "bold" }, 2: { cellWidth: 38, textColor: GRAY }, 3: { halign: "right", cellWidth: 26, fontStyle: "bold" } },
+            didParseCell: (d) => {
+                if (d.section === "head" && d.column.index === 3) d.cell.styles.halign = "right";
+                if (d.section === "body" && valoreVoce(T.voci[d.row.index]) < 0 && d.column.index === 3) d.cell.styles.textColor = RED;
+            }
+        });
+        yV = pdf.lastAutoTable.finalY;
+    }
+
     // Totali + istruzioni
-    let y = pdf.lastAutoTable.finalY + 7;
-    const altezza = netto ? 52 : 34;
-    if (y + altezza > 297 - 26) { pdf.addPage(); y = 20; }
+    let y = yV + 7;
     const wT = 78, xT = W - M - wT;
-    const righe = netto
-        ? [["Compensi lordi", euroPdf(f.lordo)], ["Base imponibile (67%)", euroPdf(f.base)], ["INPS gestione separata (26,07%)", `- ${euroPdf(f.inps)}`], ["Imposta sostitutiva (5%)", `- ${euroPdf(f.imposta)}`], ["Netto stimato", euroPdf(f.netto)]]
-        : [["Compensi lordi", euroPdf(f.lordo)]];
+    const righe = [["Compensi contratti", euroPdf(T.compensi)]];
+    if (T.inFattura) righe.push(["Bonus e rimborsi", `${T.inFattura > 0 ? "+ " : "- "}${euroPdf(Math.abs(T.inFattura))}`]);
+    if (netto) righe.push(["INPS gestione separata (26,07% su 67%)", `- ${euroPdf(f.inps)}`], ["Imposta sostitutiva (5%)", `- ${euroPdf(f.imposta)}`], ["Netto stimato", euroPdf(f.netto)]);
+    const altezza = righe.length * 6 + 18 + (T.trattenute ? 20 : 0);
+    if (y + altezza > 297 - 26) { pdf.addPage(); y = 20; }
     righe.forEach(([t, v], i) => {
         const yy = y + 4 + i * 6;
-        pdf.setFont("helvetica", i === righe.length - 1 && netto ? "bold" : "normal"); pdf.setFontSize(8.5); pdf.setTextColor(51, 65, 85);
+        pdf.setFont("helvetica", righe[i][0] === "Netto stimato" ? "bold" : "normal"); pdf.setFontSize(8.5); pdf.setTextColor(51, 65, 85);
         pdf.text(t, xT, yy); pdf.text(v, W - M, yy, { align: "right" });
     });
     const yTot = y + 4 + righe.length * 6;
@@ -302,6 +393,17 @@ function esportaPdf() {
     pdf.setFont("helvetica", "bold"); pdf.setFontSize(9); pdf.setTextColor(255, 255, 255);
     pdf.text("TOTALE DA FATTURARE", xT + 4, yTot + 7.1);
     pdf.setFontSize(12); pdf.text(euroPdf(lordo), W - M - 4, yTot + 7.3, { align: "right" });
+    let yFine = yTot + 11;
+    if (T.trattenute) {
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(51, 65, 85);
+        pdf.text("Trattenute sul pagamento", xT, yFine + 5.5);
+        pdf.setTextColor(...RED); pdf.text(`- ${euroPdf(T.trattenute)}`, W - M, yFine + 5.5, { align: "right" });
+        pdf.setFillColor(...DARK); pdf.roundedRect(xT, yFine + 8.5, wT, 10, 1.5, 1.5, "F");
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(8.5); pdf.setTextColor(255, 255, 255);
+        pdf.text(netto ? "DA RICEVERE (NETTO STIMATO)" : "IMPORTO CHE VERRÀ PAGATO", xT + 4, yFine + 14.8);
+        pdf.setFontSize(11); pdf.text(euroPdf(netto ? T.nettoPagare : T.daPagare), W - M - 4, yFine + 15, { align: "right" });
+        yFine += 19;
+    }
 
     const wI = W - 2 * M - wT - 8;
     etichetta("Istruzioni per la fattura", M, y + 4);
@@ -312,6 +414,7 @@ function esportaPdf() {
         `Causale: compensi per attività di procacciamento d'affari – ${per}`,
         `Indicare il riferimento ${nDoc} e il proprio IBAN per il pagamento.`
     ];
+    if (T.trattenute) istruzioni.push(`Le trattenute (${euroPdf(T.trattenute)}) non vanno indicate in fattura: vengono scalate al momento del pagamento.`);
     let yi = y + 9.5;
     istruzioni.forEach((r) => { const l = pdf.splitTextToSize(r, wI); pdf.text(l, M, yi); yi += l.length * 3.9 + 1.2; });
     if (netto) {
@@ -320,7 +423,7 @@ function esportaPdf() {
     }
 
     // Firma
-    const yF = Math.max(yTot + 26, yi + 16);
+    const yF = Math.max(yFine + 15, yi + 16);
     if (yF < 297 - 26) {
         pdf.setDrawColor(...LINE); pdf.line(W - M - 62, yF, W - M, yF);
         pdf.setFont("helvetica", "normal"); pdf.setFontSize(8); pdf.setTextColor(...GRAY);
@@ -344,8 +447,9 @@ function esportaExcel() {
     const lista = pronto();
     if (!lista) return;
     if (!window.XLSX) { UI().toast("Libreria Excel non caricata: ricarica la pagina.", "error"); return; }
-    const lordo = lista.reduce((t, c) => t + importo(c), 0);
-    const f = calcoloFiscale(lordo);
+    const T = totali(lista);
+    const lordo = T.daFatturare;
+    const f = T.f;
     const col = datiCollaboratore();
     const righe = [
         ["INVITO A FATTURARE", "", "", "", "", "", numeroDocumento()],
@@ -356,12 +460,15 @@ function esportaExcel() {
         ["#", "Cliente", "Inserimento", "Gestore", "Servizio", "Stato", "Importo €"],
         ...lista.map((c, i) => [i + 1, `${c.cognome} ${c.nome}`.trim(), dataIt(c.dataInserimento), c.gestore, c.servizio, c.stato, Math.round(importo(c) * 100) / 100]),
         [],
+        ["", "", "", "", "", "Compensi contratti", Math.round(T.compensi * 100) / 100],
+        ...T.voci.map((x) => ["", (TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica).label, x.descrizione || "", "", "", (TIPI_VOCE[x.tipo] || {}).fattura === false ? "Trattenuta sul pagamento" : "In fattura", Math.round(valoreVoce(x) * 100) / 100]),
         ["", "", "", "", "", "Totale da fatturare", Math.round(lordo * 100) / 100]
     ];
+    if (T.trattenute) righe.push(["", "", "", "", "", "Importo da pagare", Math.round(T.daPagare * 100) / 100]);
     if ($("modeFilter").value === "net") {
         righe.push(["", "", "", "", "", "INPS 26,07% (stima)", -Math.round(f.inps * 100) / 100]);
         righe.push(["", "", "", "", "", "Imposta 5% (stima)", -Math.round(f.imposta * 100) / 100]);
-        righe.push(["", "", "", "", "", "Netto stimato", Math.round(f.netto * 100) / 100]);
+        righe.push(["", "", "", "", "", "Netto stimato da ricevere", Math.round(T.nettoPagare * 100) / 100]);
     }
     const ws = window.XLSX.utils.aoa_to_sheet(righe);
     ws["!cols"] = [{ wch: 5 }, { wch: 32 }, { wch: 13 }, { wch: 16 }, { wch: 14 }, { wch: 22 }, { wch: 16 }];
@@ -408,7 +515,30 @@ function popolaVenditori() {
 }
 
 function collega() {
-    $("vendorFilter").addEventListener("change", () => { caricaDatiVenditore($("vendorFilter").value); render(); });
+    $("vendorFilter").addEventListener("change", () => { caricaDatiVenditore($("vendorFilter").value); caricaVoci(); render(); });
+    ["monthFilter", "dateFromFilter", "dateToFilter"].forEach((id) => $(id).addEventListener("change", () => setTimeout(caricaVoci, 0)));
+    $("extraForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const k = chiaveInvito();
+        if (!k) { UI().toast("Scegli prima un venditore.", "info"); return; }
+        const tipo = $("extraTipo").value;
+        const valore = num($("extraImporto").value);
+        if (!valore) { UI().toast("Indica l'importo.", "error"); $("extraImporto").focus(); return; }
+        const voce = { id: `v${Date.now()}`, tipo, descrizione: $("extraDescrizione").value.trim(), importo: tipo === "rettifica" ? valore : Math.abs(valore) };
+        vociCache[k] = [...voci(), voce];
+        render();
+        try { await salvaVoci(); $("extraDescrizione").value = ""; $("extraImporto").value = ""; UI().toast(`${TIPI_VOCE[tipo].label} aggiunto`); }
+        catch (err) { console.error(err); vociCache[k] = voci().filter((x) => x.id !== voce.id); render(); UI().toast("Voce non salvata.", "error"); }
+    });
+    $("extraBody").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-del-voce]");
+        if (!b || !(await UI().conferma("Eliminare questa voce dall'invito?", { ok: "Elimina", pericolo: true }))) return;
+        const k = chiaveInvito();
+        const prima = voci();
+        vociCache[k] = prima.filter((x) => x.id !== b.dataset.delVoce);
+        render();
+        try { await salvaVoci(); } catch (err) { vociCache[k] = prima; render(); UI().toast("Non eliminata: riprova.", "error"); }
+    });
     $("monthFilter").addEventListener("change", () => {
         if ($("monthFilter").value) { $("dateFromFilter").value = ""; $("dateToFilter").value = ""; ["dateFromFilter", "dateToFilter"].forEach((id) => $(id).dispatchEvent(new Event("input"))); }
         render();
@@ -470,6 +600,7 @@ async function avvia() {
         stato.className = "firebase-status error";
     }
     caricaDatiVenditore($("vendorFilter").value);
+    caricaVoci();
     render();
 }
 
