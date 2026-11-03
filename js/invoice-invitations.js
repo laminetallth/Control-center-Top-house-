@@ -20,9 +20,9 @@ const TIPI_VOCE = {
     premio: { label: "Premio / gara", segno: 1, fattura: true },
     rimborso: { label: "Rimborso spese", segno: 1, fattura: true },
     rettifica: { label: "Rettifica", segno: 0, fattura: true },
-    debito: { label: "Restituzione debito", segno: -1, fattura: false },
-    anticipo: { label: "Anticipo già versato", segno: -1, fattura: false },
-    trattenuta: { label: "Trattenuta", segno: -1, fattura: false }
+    debito: { label: "Restituzione debito", segno: -1, fattura: true },
+    anticipo: { label: "Anticipo già versato", segno: -1, fattura: true },
+    trattenuta: { label: "Altra detrazione", segno: -1, fattura: true }
 };
 
 const $ = (id) => document.getElementById(id);
@@ -133,9 +133,11 @@ function totali(lista) {
     const vv = voci();
     const inFattura = vv.filter((x) => (TIPI_VOCE[x.tipo] || {}).fattura !== false).reduce((t, x) => t + valoreVoce(x), 0);
     const trattenute = -vv.filter((x) => (TIPI_VOCE[x.tipo] || {}).fattura === false).reduce((t, x) => t + valoreVoce(x), 0);
+    const inPiu = vv.filter((x) => valoreVoce(x) > 0).reduce((t, x) => t + valoreVoce(x), 0);
+    const inMeno = -vv.filter((x) => valoreVoce(x) < 0).reduce((t, x) => t + valoreVoce(x), 0);
     const daFatturare = compensi + inFattura;
     const f = calcoloFiscale(daFatturare);
-    return { compensi, inFattura, trattenute, daFatturare, f, daPagare: daFatturare - trattenute, nettoPagare: f.netto - trattenute, voci: vv };
+    return { compensi, inFattura, inPiu, inMeno, trattenute, daFatturare, f, daPagare: daFatturare - trattenute, nettoPagare: f.netto - trattenute, voci: vv };
 }
 async function caricaVoci() {
     const k = chiaveInvito();
@@ -160,8 +162,8 @@ function renderVoci() {
     body.innerHTML = vv.length ? vv.map((x) => {
         const t = TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica;
         const val = valoreVoce(x);
-        return `<tr><td><span class="th-pill ${t.fattura ? "tone-positive" : "tone-negative"}">${esc(t.label)}</span></td>
-            <td>${esc(x.descrizione) || "<span class='muted'>—</span>"}<small>${t.fattura ? "in fattura" : "scalata dal pagamento"}</small></td>
+        return `<tr><td><span class="th-pill ${val >= 0 ? "tone-positive" : "tone-negative"}">${esc(t.label)}</span></td>
+            <td>${esc(x.descrizione) || "<span class='muted'>—</span>"}<small>${val >= 0 ? "si aggiunge all'invito" : "si toglie dall'invito"}</small></td>
             <td class="num ${val < 0 ? "neg" : ""}">${val > 0 ? "+" : ""}${formatEuro(val)}</td>
             <td class="num"><button type="button" class="th-icon-btn danger" data-del-voce="${esc(x.id)}" title="Elimina">🗑</button></td></tr>`;
     }).join("") : `<tr><td colspan="4" class="th-empty">${v ? "Nessun bonus o trattenuta per questo invito." : "Scegli un venditore."}</td></tr>`;
@@ -186,7 +188,7 @@ function render() {
     $("totalContracts").textContent = scelti.reduce((t, c) => t + unita(c), 0);
     $("totalContractsSub").textContent = lista.length ? `${scelti.length} righe su ${lista.length} nel periodo` : " ";
     $("totalAmount").textContent = formatEuro(T.daFatturare);
-    $("totalAmountSub").textContent = v ? `${numeroDocumento()}${T.inFattura ? ` · bonus ${formatEuro(T.inFattura)}` : ""}` : " ";
+    $("totalAmountSub").textContent = v ? `${numeroDocumento()}${T.inFattura ? ` · voci extra ${T.inFattura > 0 ? "+" : ""}${formatEuro(T.inFattura)}` : ""}` : " ";
     $("payAmount").textContent = formatEuro(T.daPagare);
     $("payAmountSub").textContent = `Netto stimato ${formatEuro(T.nettoPagare)}${T.trattenute ? ` · trattenute ${formatEuro(T.trattenute)}` : ""}`;
 
@@ -213,7 +215,8 @@ function render() {
         <h4>Calcolo stimato</h4>
         <dl>
             <dt>Compensi contratti</dt><dd>${formatEuro(T.compensi)}</dd>
-            ${T.inFattura ? `<dt>Bonus e rimborsi</dt><dd>${T.inFattura > 0 ? "+" : ""}${formatEuro(T.inFattura)}</dd>` : ""}
+            ${T.inPiu ? `<dt>Bonus e rimborsi</dt><dd>+${formatEuro(T.inPiu)}</dd>` : ""}
+            ${T.inMeno ? `<dt>Anticipi e debiti</dt><dd>−${formatEuro(T.inMeno)}</dd>` : ""}
             <dt><strong>Da fatturare</strong></dt><dd>${formatEuro(T.daFatturare)}</dd>
             <dt>INPS 26,07% su base 67%</dt><dd>−${formatEuro(f.inps)}</dd>
             <dt>Imposta 5%</dt><dd>−${formatEuro(f.imposta)}</dd>
@@ -357,11 +360,11 @@ function esportaPdf() {
         pdf.autoTable({
             startY: yV + 6,
             margin: { left: M, right: M, bottom: 24 },
-            head: [["Voce", "Descrizione", "Dove", "Importo"]],
+            head: [["Voce", "Descrizione", "", "Importo"]],
             body: T.voci.map((x) => {
                 const t = TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica;
                 const val = valoreVoce(x);
-                return [t.label, x.descrizione || "", t.fattura ? "In fattura" : "Scalata dal pagamento", `${val > 0 ? "+ " : val < 0 ? "- " : ""}${euroPdf(Math.abs(val))}`];
+                return [t.label, x.descrizione || "", val >= 0 ? "Aggiunta" : "Detrazione", `${val > 0 ? "+ " : val < 0 ? "- " : ""}${euroPdf(Math.abs(val))}`];
             }),
             theme: "plain",
             styles: { font: "helvetica", fontSize: 8.5, cellPadding: { top: 2.4, bottom: 2.4, left: 2.5, right: 2.5 }, textColor: [30, 41, 59], lineColor: LINE, lineWidth: { bottom: 0.2 } },
@@ -379,7 +382,8 @@ function esportaPdf() {
     let y = yV + 7;
     const wT = 78, xT = W - M - wT;
     const righe = [["Compensi contratti", euroPdf(T.compensi)]];
-    if (T.inFattura) righe.push(["Bonus e rimborsi", `${T.inFattura > 0 ? "+ " : "- "}${euroPdf(Math.abs(T.inFattura))}`]);
+    if (T.inPiu) righe.push(["Bonus e rimborsi", `+ ${euroPdf(T.inPiu)}`]);
+    if (T.inMeno) righe.push(["Anticipi, debiti e detrazioni", `- ${euroPdf(T.inMeno)}`]);
     if (netto) righe.push(["INPS gestione separata (26,07% su 67%)", `- ${euroPdf(f.inps)}`], ["Imposta sostitutiva (5%)", `- ${euroPdf(f.imposta)}`], ["Netto stimato", euroPdf(f.netto)]);
     const altezza = righe.length * 6 + 18 + (T.trattenute ? 20 : 0);
     if (y + altezza > 297 - 26) { pdf.addPage(); y = 20; }
@@ -461,7 +465,7 @@ function esportaExcel() {
         ...lista.map((c, i) => [i + 1, `${c.cognome} ${c.nome}`.trim(), dataIt(c.dataInserimento), c.gestore, c.servizio, c.stato, Math.round(importo(c) * 100) / 100]),
         [],
         ["", "", "", "", "", "Compensi contratti", Math.round(T.compensi * 100) / 100],
-        ...T.voci.map((x) => ["", (TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica).label, x.descrizione || "", "", "", (TIPI_VOCE[x.tipo] || {}).fattura === false ? "Trattenuta sul pagamento" : "In fattura", Math.round(valoreVoce(x) * 100) / 100]),
+        ...T.voci.map((x) => ["", (TIPI_VOCE[x.tipo] || TIPI_VOCE.rettifica).label, x.descrizione || "", "", "", valoreVoce(x) < 0 ? "Detrazione" : "Aggiunta", Math.round(valoreVoce(x) * 100) / 100]),
         ["", "", "", "", "", "Totale da fatturare", Math.round(lordo * 100) / 100]
     ];
     if (T.trattenute) righe.push(["", "", "", "", "", "Importo da pagare", Math.round(T.daPagare * 100) / 100]);
