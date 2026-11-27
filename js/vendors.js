@@ -491,12 +491,17 @@ async function caricaProfiliVenditori(){
     try{
         const profili = await readCollection("vendorProfiles");
         const base = new Map(VENDITORI_REGISTRATI.map(v => [v.nome.trim().toLowerCase(), v]));
-        const attivi = profili.filter(p => p && p.nome && p.attivo !== false);
-        if(!attivi.length) return;
-        VENDITORI_REGISTRATI = attivi.map(p => {
-            const b = base.get(String(p.nome).trim().toLowerCase()) || {};
+        const validi = profili.filter(p => p && p.nome);
+        if(!validi.length) return;
+        const chiave = n => String(n).trim().toLowerCase();
+        const inProfili = new Set(validi.map(p => chiave(p.nome)));
+        const daProfili = validi.filter(p => p.attivo !== false).map(p => {
+            const b = base.get(chiave(p.nome)) || {};
             return { nome: String(p.nome).trim(), zona: p.zona || b.zona || "-", ruolo: p.ruolo || b.ruolo || "Venditore", foto: p.foto || b.foto || "" };
         });
+        // I venditori dell'elenco base che non sono in archivio restano (es. Massimiliano Massironi).
+        const soloBase = VENDITORI_REGISTRATI.filter(v => !inProfili.has(chiave(v.nome)));
+        VENDITORI_REGISTRATI = [...daProfili, ...soloBase];
     }catch(error){ console.error(error); }
 }
 
