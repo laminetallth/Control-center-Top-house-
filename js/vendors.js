@@ -1,6 +1,6 @@
 import { formatEuro } from "./formatters.js";
 import { readCollection } from "./firebase-data.js";
-const VENDITORI_REGISTRATI = [
+let VENDITORI_REGISTRATI = [
     {
         nome: "Antonio Attardi",
         zona: "Lombardia",
@@ -432,6 +432,9 @@ function aggiornaMigliorVenditore(venditori){
 
 function renderVenditoriRegistrati(){
 
+    // La griglia con Modifica/Rimuovi è gestita da vendor-management.js: non sovrascriverla.
+    if (window.__topHouseVendorManagement) return;
+
     const container = document.getElementById("registeredVendorsGrid");
 
     container.innerHTML = "";
@@ -483,5 +486,19 @@ function aggiornaPaginaVenditori(){
 
 document.getElementById("monthFilter").addEventListener("change", aggiornaPaginaVenditori);
 
-async function inizializzaFirebase(){ try{ await readCollection("contracts"); await readCollection("vendorStatuses"); }catch(error){ console.error(error); } aggiornaPaginaVenditori(); }
+async function caricaProfiliVenditori(){
+    // I venditori aggiunti dal gestionale (collezione vendorProfiles) si uniscono all'elenco base.
+    try{
+        const profili = await readCollection("vendorProfiles");
+        const base = new Map(VENDITORI_REGISTRATI.map(v => [v.nome.trim().toLowerCase(), v]));
+        const attivi = profili.filter(p => p && p.nome && p.attivo !== false);
+        if(!attivi.length) return;
+        VENDITORI_REGISTRATI = attivi.map(p => {
+            const b = base.get(String(p.nome).trim().toLowerCase()) || {};
+            return { nome: String(p.nome).trim(), zona: p.zona || b.zona || "-", ruolo: p.ruolo || b.ruolo || "Venditore", foto: p.foto || b.foto || "" };
+        });
+    }catch(error){ console.error(error); }
+}
+
+async function inizializzaFirebase(){ try{ await readCollection("contracts"); await readCollection("vendorStatuses"); }catch(error){ console.error(error); } await caricaProfiliVenditori(); aggiornaPaginaVenditori(); }
 inizializzaFirebase();

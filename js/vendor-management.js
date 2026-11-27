@@ -2,6 +2,7 @@ import { readCollection, addDocument, updateDocument, deleteDocument } from "./f
 
 (() => {
   "use strict";
+  window.__topHouseVendorManagement = true;
 
   const COLLECTION = "vendorProfiles";
   const LOCAL_KEY = "vendorProfilesTopHouse";
@@ -19,7 +20,9 @@ import { readCollection, addDocument, updateDocument, deleteDocument } from "./f
     { nome: "Andrea Cerminare", zona: "Italia", ruolo: "Venditore", foto: "" },
     { nome: "Benedetto Cavallo", zona: "Italia", ruolo: "Venditore", foto: "" },
     { nome: "Morena Caccavo", zona: "Lombardia", ruolo: "Venditore", foto: "" },
-    { nome: "Studio Cian", zona: "Cassano Magnago", ruolo: "Venditore", foto: "" }
+    { nome: "Studio Cian", zona: "Cassano Magnago", ruolo: "Venditore", foto: "" },
+    { nome: "Luigino Poste Private", zona: "Italia", ruolo: "POINT", foto: "" },
+    { nome: "Cristal Bar", zona: "Italia", ruolo: "POINT", foto: "" }
   ];
 
   const esc = v => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");

@@ -18,7 +18,8 @@ import {
 const VENDITORI_REGISTRATI = [
     "Antonio Attardi", "Davide Marino", "Fabio Magnago", "Gabriele Straniero", "Giuseppe Maresca",
     "Lamine Tall", "Francesco Cecchini", "Hajar Sadiq", "Sarah Cavedo", "Dardan Gashi",
-    "Andrea Cerminare", "Benedetto Cavallo", "Morena Caccavo", "Studio Cian"
+    "Andrea Cerminare", "Benedetto Cavallo", "Morena Caccavo", "Studio Cian",
+    "Luigino Poste Private", "Cristal Bar"
 ];
 
 const PARTNER_REGISTRATI = ["Greenword", "Onova", "S4", "Union", "EKO", "WLD Impianti", "New costruction", "Vita Group", "GMC", "PROM UP"];
