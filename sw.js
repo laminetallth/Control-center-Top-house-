@@ -3,7 +3,7 @@
 // la copia in cache serve solo per aprire l'app quando la rete manca.
 // Le chiamate a Firebase e agli altri domini non passano mai dalla cache.
 
-const CACHE = "th-gestionale-v1";
+const CACHE = "th-gestionale-v2";
 const SHELL = [
   "./",
   "./index.html",
