@@ -1,0 +1,23 @@
+{
+  "name": "TOP HOUSE Gestionale",
+  "short_name": "TH Gestionale",
+  "description": "Gestionale amministrativo TOP HOUSE: contratti, venditori, compensi e pagamenti.",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "it",
+  "background_color": "#f5f3f0",
+  "theme_color": "#d90429",
+  "icons": [
+    { "src": "assets/app-icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app-icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app-icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Contratti", "url": "./contracts.html", "icons": [{ "src": "assets/app-icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Venditori", "url": "./vendors.html", "icons": [{ "src": "assets/app-icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Compensi", "url": "./commissions.html", "icons": [{ "src": "assets/app-icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
