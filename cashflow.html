@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cash Flow - Top House Gestionale</title>
 
-    <link rel="stylesheet" href="css/style.css?v=4000">
-    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/style.css?v=4300">
+    <link rel="stylesheet" href="css/theme.css?v=4300">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#d90429">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/app-icons/favicon-32.png">
@@ -166,39 +166,42 @@
 
     </main>
 
-    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/ui-state.js?v=4300"></script>
 
-    <script src="js/menu.js?v=4000"></script>
-    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script src="js/menu.js?v=4300"></script>
+    <script type="module" src="js/auth-guard.js?v=4300"></script>
     <script type="module">
-        import { formatEuro } from "./js/formatters.js";
+        import { formatEuro, parseNumero } from "./js/formatters.js";
         import { readCollection } from "./js/firebase-data.js";
+        import { canonicalVendorName, loadVendors } from "./js/vendors-store.js";
+        import { normalizzaPartner } from "./js/partners-store.js";
         function testo(valore){
             return String(valore || "").trim();
         }
 
         function numero(valore){
-            return Number(valore || 0);
+            return parseNumero(valore);
+        }
+
+        function esc(valore){
+            return testo(valore).replace(/[&<>'"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c]));
+        }
+
+        function leggiLista(chiave){
+            try{
+                const dati = JSON.parse(localStorage.getItem(chiave));
+                return Array.isArray(dati) ? dati : [];
+            }catch(error){
+                return [];
+            }
         }
 
         function caricaContratti(){
-            const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
-
-            if(Array.isArray(dati)){
-                return dati;
-            }
-
-            return [];
+            return leggiLista("contrattiTopHouse");
         }
 
         function caricaInvestimenti(){
-            const dati = JSON.parse(localStorage.getItem("investimentiTopHouse"));
-
-            if(Array.isArray(dati)){
-                return dati;
-            }
-
-            return [];
+            return leggiLista("investimentiTopHouse");
         }
 
         function getContractUnits(contratto){ const servizio = String(contratto.servizio || "").toLowerCase().replaceAll(" ", ""); return (servizio === "luce+gas" || servizio === "luce-gas" || servizio === "lucegas") ? 2 : 1; }
@@ -234,7 +237,7 @@
                 return lista;
             }
 
-            return lista.filter(i => testo(i.data).slice(0, 7) === mese);
+            return lista.filter(i => testo(i.data || i.dataInserimento).slice(0, 7) === mese);
         }
 
         function aggiornaPagina(){
@@ -310,17 +313,17 @@
                 const row = document.createElement("tr");
 
                 row.innerHTML = `
-                    <td>${c.id || ""}</td>
-                    <td>${c.dataInserimento || ""}</td>
-                    <td>${c.nome || ""} ${c.cognome || ""}</td>
-                    <td>${c.venditore || ""}</td>
-                    <td>${c.partner || ""}</td>
-                    <td>${c.gestore || ""}</td>
-                    <td>${c.stato || ""}</td>
+                    <td>${esc(c.id)}</td>
+                    <td>${esc(c.dataInserimento)}</td>
+                    <td>${esc(c.nome)} ${esc(c.cognome)}</td>
+                    <td>${esc(canonicalVendorName(c.venditore))}</td>
+                    <td>${esc(normalizzaPartner(c.partner))}</td>
+                    <td>${esc(c.gestore)}</td>
+                    <td>${esc(c.stato)}</td>
                     <td>${formatEuro(numero(c.gettonePartner))}</td>
-                    <td>${c.pagamentoPartner || ""}</td>
+                    <td>${esc(c.pagamentoPartner)}</td>
                     <td>${formatEuro(numero(c.gettoneVenditore))}</td>
-                    <td>${c.pagamentoVenditore || ""}</td>
+                    <td>${esc(c.pagamentoVenditore)}</td>
                     <td>${formatEuro(margine(c))}</td>
                 `;
 
@@ -330,7 +333,9 @@
 
         document.getElementById("monthFilter").addEventListener("change", aggiornaPagina);
 
-        try{ await readCollection("contracts"); }catch(error){ console.error(error); }
+        aggiornaPagina(); // primo disegno con l'ultima copia salvata
+        // Servono sia i contratti sia gli investimenti: senza questi ultimi il saldo reale risulta gonfiato.
+        await Promise.all([readCollection("contracts"), readCollection("investments"), loadVendors()].map(p => p.catch(error => console.error(error))));
         aggiornaPagina();
     </script>
 

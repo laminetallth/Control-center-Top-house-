@@ -1,104 +1,25 @@
-import { formatEuro } from "./formatters.js";
+import { formatEuro, parseNumero } from "./formatters.js";
 import { readCollection } from "./firebase-data.js";
-let VENDITORI_REGISTRATI = [
-    {
-        nome: "Antonio Attardi",
-        zona: "Lombardia",
-        ruolo: "Venditore",
-        foto: "assets/vendors/antonio-attardi.png"
-    },
-    {
-        nome: "Davide Marino",
-        zona: "Praia a Mare",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Fabio Magnago",
-        zona: "Empoli",
-        ruolo: "Venditore",
-        foto: "assets/vendors/fabio-magnago.png"
-    },
-    {
-        nome: "Gabriele Straniero",
-        zona: "Italia",
-        ruolo: "Direttore zona Italia",
-        foto: "assets/vendors/gabriele-straniero.png"
-    },
-    {
-        nome: "Giuseppe Maresca",
-        zona: "Empoli",
-        ruolo: "Venditore",
-        foto: "assets/vendors/giuseppe-maresca.png"
-    },
-    {
-        nome: "Lamine Tall",
-        zona: "Lombardia",
-        ruolo: "Venditore Lombardia",
-        foto: "assets/vendors/lamine-tall.png"
-    },
-    {
-        nome: "Francesco Cecchini",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Hajar Sadiq",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Sarah Cavedo",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Massimiliano Massironi",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Dardan Gashi",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Andrea Cerminare",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Benedetto Cavallo",
-        zona: "Italia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Morena Caccavo",
-        zona: "Lombardia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Studio Cian",
-        zona: "Cassano Magnago",
-        ruolo: "Venditore",
-        foto: ""
-    }
-];
+import { getVendors, loadVendors, onVendorsChange, findVendor, canonicalVendorName, isVendorActive } from "./vendors-store.js";
+
+// Elenco unico dei venditori (js/vendors-store.js): lo stesso usato da tutte le altre pagine.
+let VENDITORI_REGISTRATI = getVendors();
 
 function testo(valore){
     return String(valore || "").trim();
 }
 
 function numero(valore){
-    return Number(valore || 0);
+    return parseNumero(valore);
+}
+
+function escapeHtml(valore){
+    return testo(valore)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
 }
 
 function slugVenditore(nome){
@@ -115,29 +36,20 @@ function iniziali(nome){
 }
 
 function caricaContratti(){
-    const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+    try{
+        const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
 
-    if(Array.isArray(dati)){
-        return dati;
-    }
+        if(Array.isArray(dati)){
+            return dati;
+        }
+    }catch(error){}
 
     return [];
 }
 
-function caricaStatiVenditori(){
-    const stati = JSON.parse(localStorage.getItem("statiVenditoriTopHouse"));
-
-    if(stati && typeof stati === "object"){
-        return stati;
-    }
-
-    return {};
-}
-
+// Stato unico (Attivo / Non attivo): lo stesso della scheda venditore e della gestione qui sotto.
 function statoVenditore(nome){
-    const stati = caricaStatiVenditori();
-
-    return stati[nome] || "Attivo";
+    return isVendorActive(nome, VENDITORI_REGISTRATI) ? "Attivo" : "Non attivo";
 }
 
 function badgeStatoVenditore(nome){
@@ -208,8 +120,13 @@ function filtraPerMese(contratti){
     });
 }
 
+// "Venditore", "Venditore Lombardia"... sono venditori; "Direttore zona Italia", "POINT" no.
+function eVenditore(venditore){
+    return /^venditore/i.test(testo(venditore.ruolo));
+}
+
 function trovaVenditoreRegistrato(nome){
-    return VENDITORI_REGISTRATI.find(v => v.nome === nome) || {
+    return findVendor(nome, VENDITORI_REGISTRATI) || {
         nome: nome,
         zona: "-",
         ruolo: "Venditore",
@@ -243,7 +160,8 @@ function creaStatisticheVenditori(contratti){
 
     contratti.forEach(contratto => {
 
-        const nomeVenditore = testo(contratto.venditore);
+        // Stesso venditore scritto con maiuscole o spazi diversi: conta sulla stessa riga.
+        const nomeVenditore = canonicalVendorName(contratto.venditore, VENDITORI_REGISTRATI);
 
         if(!nomeVenditore){
             return;
@@ -306,7 +224,7 @@ function creaStatisticheVenditori(contratti){
 
 function aggiornaCards(venditori){
 
-    const totaleVenditori = VENDITORI_REGISTRATI.length;
+    const totaleVenditori = VENDITORI_REGISTRATI.filter(v => v.attivo !== false).length;
 
     const totaleOk = venditori.reduce((totale, venditore) => totale + venditore.ok, 0);
 
@@ -343,8 +261,9 @@ function renderClassificaVenditori(venditori){
 
     const ordinati = [...venditori].sort((a, b) => {
 
-        if(a.ruolo !== b.ruolo){
-            return a.ruolo === "Venditore" ? -1 : 1;
+        // Prima i venditori, poi le altre figure (direttori, point...).
+        if(eVenditore(a) !== eVenditore(b)){
+            return eVenditore(a) ? -1 : 1;
         }
 
         if(a.stato !== b.stato){
@@ -365,11 +284,11 @@ function renderClassificaVenditori(venditori){
 
         row.innerHTML = `
             <td>
-                <strong>${venditore.nome}</strong><br>
-                <small>${venditore.ruolo}</small>
+                <strong>${escapeHtml(venditore.nome)}</strong><br>
+                <small>${escapeHtml(venditore.ruolo)}</small>
             </td>
             <td>${badgeStatoVenditore(venditore.nome)}</td>
-            <td>${venditore.zona}</td>
+            <td>${escapeHtml(venditore.zona || "-")}</td>
             <td>${venditore.totale}</td>
             <td>${venditore.ok}</td>
             <td>${venditore.ko}</td>
@@ -397,7 +316,7 @@ function aggiornaMigliorVenditore(venditori){
         .filter(venditore =>
             venditore.ok > 0 &&
             venditore.stato === "Attivo" &&
-            venditore.ruolo === "Venditore"
+            eVenditore(venditore)
         )
         .sort((a, b) => {
 
@@ -430,42 +349,6 @@ function aggiornaMigliorVenditore(venditori){
 
 }
 
-function renderVenditoriRegistrati(){
-
-    // La griglia con Modifica/Rimuovi è gestita da vendor-management.js: non sovrascriverla.
-    if (window.__topHouseVendorManagement) return;
-
-    const container = document.getElementById("registeredVendorsGrid");
-
-    container.innerHTML = "";
-
-    VENDITORI_REGISTRATI.forEach(venditore => {
-
-        const card = document.createElement("a");
-
-        card.className = "vendor-card-small";
-        card.href = `vendor-detail.html?vendor=${slugVenditore(venditore.nome)}`;
-
-        card.innerHTML = `
-            <div class="vendor-avatar-small" data-initials="${iniziali(venditore.nome)}">
-                <img src="${venditore.foto}" alt="${venditore.nome}" onerror="this.style.display='none'; this.parentElement.classList.add('no-photo');">
-            </div>
-
-            <div>
-                <h4>${venditore.nome}</h4>
-                <p>${venditore.zona} · ${venditore.ruolo}</p>
-                ${badgeStatoVenditore(venditore.nome)}
-                <br><br>
-                <span>Apri scheda venditore</span>
-            </div>
-        `;
-
-        container.appendChild(card);
-
-    });
-
-}
-
 function aggiornaPaginaVenditori(){
 
     const contratti = caricaContratti();
@@ -480,30 +363,21 @@ function aggiornaPaginaVenditori(){
 
     aggiornaMigliorVenditore(statisticheVenditori);
 
-    renderVenditoriRegistrati();
-
 }
 
 document.getElementById("monthFilter").addEventListener("change", aggiornaPaginaVenditori);
 
-async function caricaProfiliVenditori(){
-    // I venditori aggiunti dal gestionale (collezione vendorProfiles) si uniscono all'elenco base.
-    try{
-        const profili = await readCollection("vendorProfiles");
-        const base = new Map(VENDITORI_REGISTRATI.map(v => [v.nome.trim().toLowerCase(), v]));
-        const validi = profili.filter(p => p && p.nome);
-        if(!validi.length) return;
-        const chiave = n => String(n).trim().toLowerCase();
-        const inProfili = new Set(validi.map(p => chiave(p.nome)));
-        const daProfili = validi.filter(p => p.attivo !== false).map(p => {
-            const b = base.get(chiave(p.nome)) || {};
-            return { nome: String(p.nome).trim(), zona: p.zona || b.zona || "-", ruolo: p.ruolo || b.ruolo || "Venditore", foto: p.foto || b.foto || "" };
-        });
-        // I venditori dell'elenco base che non sono in archivio restano (es. Massimiliano Massironi).
-        const soloBase = VENDITORI_REGISTRATI.filter(v => !inProfili.has(chiave(v.nome)));
-        VENDITORI_REGISTRATI = [...daProfili, ...soloBase];
-    }catch(error){ console.error(error); }
-}
+// Ogni modifica fatta in "Figure commerciali registrate" (aggiunta, modifica, rimozione)
+// aggiorna subito classifica, miglior venditore e contatori.
+onVendorsChange(lista => {
+    VENDITORI_REGISTRATI = lista;
+    aggiornaPaginaVenditori();
+});
 
-async function inizializzaFirebase(){ try{ await readCollection("contracts"); await readCollection("vendorStatuses"); }catch(error){ console.error(error); } await caricaProfiliVenditori(); aggiornaPaginaVenditori(); }
+async function inizializzaFirebase(){
+    aggiornaPaginaVenditori(); // primo disegno con l'ultima copia salvata
+    try{ await readCollection("contracts"); }catch(error){ console.error(error); }
+    try{ VENDITORI_REGISTRATI = await loadVendors(); }catch(error){ console.error(error); }
+    aggiornaPaginaVenditori();
+}
 inizializzaFirebase();

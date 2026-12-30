@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - Top House Gestion</title>
 
-    <link rel="stylesheet" href="css/style.css?v=4000">
-    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/style.css?v=4300">
+    <link rel="stylesheet" href="css/theme.css?v=4300">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#d90429">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/app-icons/favicon-32.png">
@@ -179,12 +179,12 @@
 
     </main>
 
-    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/ui-state.js?v=4300"></script>
 
-    <script src="js/menu.js?v=4000"></script>
-    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script src="js/menu.js?v=4300"></script>
+    <script type="module" src="js/auth-guard.js?v=4300"></script>
     <script type="module">
-        import { formatEuro } from "./js/formatters.js";
+        import { formatEuro, parseNumero } from "./js/formatters.js";
         import { readCollection } from "./js/firebase-data.js";
         function testo(valore){
             return String(valore || "").trim();
@@ -195,7 +195,7 @@
         }
 
         function numero(valore){
-            return Number(valore || 0);
+            return parseNumero(valore);
         }
 
         function caricaContratti(){
@@ -302,7 +302,7 @@
 
             const affiliati = caricaAffiliati();
             document.getElementById("dashAffiliatiTotali").innerText = affiliati.length;
-            document.getElementById("dashAffiliatiAttivi").innerText = affiliati.filter(a => a.stato === "Attivo").length;
+            document.getElementById("dashAffiliatiAttivi").innerText = affiliati.filter(a => !["Non attivo", "In valutazione", "Da contattare"].includes(testo(a.stato))).length; // stessa regola della pagina Affiliati
 
             renderPromemoria();
             renderUltimiContratti(contratti);

@@ -13,7 +13,11 @@
         if (typeof valore === "number") {
             return Number.isFinite(valore) ? valore : 0;
         }
-        const normalizzato = testo(valore).replace(/\./g, "").replace(",", ".");
+        // Stessa lettura di js/formatters.js: "1.234,50" e "12,50" sono italiani, "12.50" ha il punto decimale.
+        const pulito = testo(valore).replace(/[€\s]/g, "");
+        let normalizzato = pulito;
+        if (pulito.includes(",") && pulito.includes(".")) normalizzato = pulito.replace(/\./g, "").replace(",", ".");
+        else if (pulito.includes(",")) normalizzato = pulito.replace(",", ".");
         const risultato = Number.parseFloat(normalizzato);
         return Number.isFinite(risultato) ? risultato : 0;
     }
@@ -190,13 +194,15 @@
         if (label && label.textContent !== "Contratti validi") label.textContent = "Contratti validi";
     }
 
-    function trovaCardPerEtichetta(etichetta) {
+    function trovaCardPerEtichetta(...etichette) {
+        const cercate = etichette.filter(Boolean).map((e) => e.toLowerCase());
         return [...document.querySelectorAll("#mainKpiCards .card")]
-            .find((card) => testo(card.querySelector("h4")?.textContent).toLowerCase() === etichetta.toLowerCase());
+            .find((card) => cercate.includes(testo(card.querySelector("h4")?.textContent).toLowerCase()));
     }
 
     function aggiornaCardKpi(etichetta, valore, nuovaEtichetta) {
-        const card = trovaCardPerEtichetta(etichetta);
+        // La card rinominata ("Contratti OK" → "Contratti validi") va ritrovata anche con il nuovo nome.
+        const card = trovaCardPerEtichetta(etichetta, nuovaEtichetta);
         if (!card) return;
         const titolo = card.querySelector("h4");
         const valoreEl = card.querySelector("p");
@@ -240,10 +246,14 @@
             .replaceAll("'", "&#039;");
     }
 
+    const primoNodoScritto = new WeakMap();
     function impostaHtml(container, html) {
-        if (container.dataset.economicOverviewHtml === html) return;
+        // Salto la riscrittura solo se dentro c'è ancora quello che ho scritto io:
+        // kpi.js ridisegna gli stessi grafici e, senza questo controllo, restava la sua versione.
+        if (container.dataset.economicOverviewHtml === html && primoNodoScritto.get(container) === container.firstElementChild) return;
         container.dataset.economicOverviewHtml = html;
         container.innerHTML = html;
+        primoNodoScritto.set(container, container.firstElementChild);
     }
 
     function renderRevenueChart(id, dati, messaggioVuoto) {

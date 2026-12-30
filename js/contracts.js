@@ -1,5 +1,6 @@
 import { formatEuro } from "./formatters.js";
-import { readVendorNames } from "./firebase-data.js";
+import { BASE_VENDOR_NAMES, getVendors, readVendorNames } from "./vendors-store.js";
+import { PARTNER_NAMES, normalizzaPartner } from "./partners-store.js";
 import {
     db,
     collection,
@@ -15,14 +16,10 @@ import {
 // ---------------------------------------------------------------------------
 // Anagrafiche
 // ---------------------------------------------------------------------------
-const VENDITORI_REGISTRATI = [
-    "Antonio Attardi", "Davide Marino", "Fabio Magnago", "Gabriele Straniero", "Giuseppe Maresca",
-    "Lamine Tall", "Francesco Cecchini", "Hajar Sadiq", "Sarah Cavedo", "Dardan Gashi",
-    "Andrea Cerminare", "Benedetto Cavallo", "Morena Caccavo", "Studio Cian",
-    "Luigino Poste Private", "Cristal Bar"
-];
+// Elenco unico dei venditori (js/vendors-store.js): lo stesso della pagina Venditori.
+const VENDITORI_REGISTRATI = getVendors().length ? getVendors().map((v) => v.nome) : [...BASE_VENDOR_NAMES];
 
-const PARTNER_REGISTRATI = ["Greenword", "Onova", "S4", "Union", "EKO", "WLD Impianti", "New costruction", "Vita Group", "GMC", "PROM UP"];
+const PARTNER_REGISTRATI = PARTNER_NAMES; // elenco unico: js/partners-store.js
 
 const GESTORI_REGISTRATI = [
     "A2A", "ACEA", "ALPERIA", "AUDAX", "AXPO", "COGEME", "DUFERCO", "EDISON", "ENEL", "ENEL DIGITAL", "ENGIE",
@@ -76,15 +73,8 @@ function normalizzaGestore(g) {
     const up = testo(g).toUpperCase();
     return ALIAS_GESTORI[up] || abbinaDaLista(g, GESTORI_REGISTRATI);
 }
-function normalizzaPartner(partner) {
-    const v = testo(partner).toLowerCase();
-    if (v === "greenworld") return "Greenword";
-    if (v === "new construction") return "New costruction";
-    if (v === "wld") return "WLD Impianti";
-    if (v === "vita group" || v === "vitagroup") return "Vita Group";
-    if (v === "promup" || v === "prom up" || v === "prom-up") return "PROM UP";
-    return abbinaDaLista(partner, PARTNER_REGISTRATI);
-}
+let venditoriTutti = [...VENDITORI_REGISTRATI];
+let venditoriAttivi = getVendors().length ? getVendors().filter((v) => v.attivo !== false).map((v) => v.nome) : [...VENDITORI_REGISTRATI];
 
 function normalizzaContratto(c, index = 0) {
     return {
@@ -95,7 +85,7 @@ function normalizzaContratto(c, index = 0) {
         dataEsito: testo(c.dataEsito),
         nome: testo(c.nome),
         cognome: testo(c.cognome),
-        venditore: abbinaDaLista(c.venditore, VENDITORI_REGISTRATI),
+        venditore: abbinaDaLista(c.venditore, venditoriTutti),
         partner: normalizzaPartner(c.partner),
         gestore: normalizzaGestore(c.gestore),
         servizio: testo(c.servizio),
@@ -128,8 +118,6 @@ let contratti = [];
 let contrattiCaricati = false;
 let ultimoCaricamento = 0;
 let salvataggioInCorso = false;
-let venditoriAttivi = [...VENDITORI_REGISTRATI];
-let venditoriTutti = [...VENDITORI_REGISTRATI];
 const pendenti = new Map();      // id -> {stato, pagamentoPartner, pagamentoVenditore}
 const selezionati = new Set();   // id
 let ordinamento = leggiOrdinamento();
@@ -442,11 +430,14 @@ function aggiornaGestoriForm(daMantenere = "") {
 
 async function caricaVenditori() {
     try {
-        const nomi = await readVendorNames(VENDITORI_REGISTRATI);
+        const nomi = await readVendorNames([]);
         venditoriAttivi = nomi.attivi;
         venditoriTutti = nomi.tutti;
+        // Riallinea i nomi dei contratti già in memoria all'anagrafica appena caricata.
+        contratti = contratti.map((c) => ({ ...c, venditore: abbinaDaLista(c.venditore, venditoriTutti) }));
     } catch (e) { console.warn("Elenco venditori non aggiornato", e); }
     popolaListe();
+    renderContratti();
 }
 
 // ---------------------------------------------------------------------------

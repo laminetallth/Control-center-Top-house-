@@ -1,6 +1,8 @@
 // Inviti a fatturare — un solo script (sostituisce i 6 file che si sovrapponevano).
 import { formatEuro } from "./formatters.js";
-import { readCollection, readVendorNames } from "./firebase-data.js";
+import { readCollection } from "./firebase-data.js";
+import { readVendorNames, findVendor, canonicalVendorName, getVendors } from "./vendors-store.js";
+import { normalizzaPartner } from "./partners-store.js";
 import { db, doc, getDoc, setDoc, writeBatch, serverTimestamp } from "./firebase-config.js";
 
 const AZIENDA = {
@@ -61,7 +63,7 @@ function normalizza(c, i) {
         nome: testo(c.nome),
         cognome: testo(c.cognome),
         venditore: testo(c.venditore),
-        partner: testo(c.partner),
+        partner: normalizzaPartner(c.partner),
         gestore: testo(c.gestore).toUpperCase() === "MAGIX" ? "MAGIS" : testo(c.gestore),
         servizio: testo(c.servizio),
         stato: testo(c.stato) || "Inserito",
@@ -69,7 +71,7 @@ function normalizza(c, i) {
         gettoneVenditore: num(c.gettoneVenditore)
     };
 }
-const unita = (c) => (/^luce\s*\+\s*gas$/i.test(c.servizio) ? 2 : 1);
+const unita = (c) => (["luce+gas", "luce-gas", "lucegas"].includes(testo(c.servizio).toLowerCase().replace(/\s/g, "")) ? 2 : 1); // come nelle altre pagine
 const importo = (c) => (c.stato === "Storno" ? -1 : 1) * c.gettoneVenditore;
 const escluso = (c) => c.stato === "KO";
 const predefinito = (c) => !escluso(c) && c.pagamentoVenditore === "Da pagare";
@@ -139,15 +141,22 @@ function totali(lista) {
     const f = calcoloFiscale(daFatturare);
     return { compensi, inFattura, inPiu, inMeno, trattenute, daFatturare, f, daPagare: daFatturare - trattenute, nettoPagare: f.netto - trattenute, voci: vv };
 }
-async function caricaVoci() {
+const vociInCarico = {};      // chiave invito -> caricamento in corso
+// Finché le voci salvate non sono arrivate non considero l'invito "vuoto":
+// aggiungendo una voce in quel momento si sovrascrivevano quelle già presenti.
+function caricaVoci() {
     const k = chiaveInvito();
-    if (!k || vociCache[k]) return;
-    vociCache[k] = [];
-    try {
-        const s = await getDoc(doc(db, "invitiVoci", k));
-        vociCache[k] = s.exists() ? (s.data().voci || []) : [];
-    } catch (e) { console.warn(e); }
-    render();
+    if (!k || vociCache[k]) return Promise.resolve();
+    if (vociInCarico[k]) return vociInCarico[k];
+    vociInCarico[k] = (async () => {
+        try {
+            const s = await getDoc(doc(db, "invitiVoci", k));
+            vociCache[k] = s.exists() ? (s.data().voci || []) : [];
+        } catch (e) { console.warn(e); }
+        delete vociInCarico[k];
+        render();
+    })();
+    return vociInCarico[k];
 }
 async function salvaVoci() {
     const k = chiaveInvito();
@@ -240,11 +249,21 @@ function renderDatiVenditore() {
     $("vdIban").value = d.iban || "";
 }
 
+// Documento del profilo: quello dell'anagrafica condivisa (lo stesso della pagina Venditori).
+function idProfili(v) {
+    const p = findVendor(v, getVendors());
+    return [...new Set([p?.firestoreId, ...(p?.docIds || []), slug(v)].filter(Boolean))];
+}
+
 async function caricaDatiVenditore(v) {
     if (!v || datiVenditore[v]) return;
     try {
-        const s = await getDoc(doc(db, "vendorProfiles", slug(v)));
-        datiVenditore[v] = s.exists() ? (s.data().fatturazione || {}) : {};
+        let dati = {};
+        for (const id of idProfili(v)) {
+            const s = await getDoc(doc(db, "vendorProfiles", id));
+            if (s.exists() && s.data().fatturazione) { dati = s.data().fatturazione; break; }
+        }
+        datiVenditore[v] = dati;
     } catch (e) { datiVenditore[v] = {}; }
     $("vendorDataForm").dataset.for = "";
     render();
@@ -498,9 +517,8 @@ async function segnaPagati() {
             const chiavi = new Set(lista.map((c) => c.key));
             localStorage.setItem("contrattiTopHouse", JSON.stringify(cache.map((x) => chiavi.has(testo(x.firestoreId || x.id)) ? { ...x, pagamentoVenditore: "Pagato" } : x)));
         } catch (e) { /* ignore */ }
-        // dopo il pagamento restano visibili ma non più selezionati
-        lista.forEach((c) => { scelte[c.key] = false; });
-        salvaScelte();
+        // Dopo il pagamento restano visibili ma non più selezionati (un contratto "Pagato" non lo è di suo).
+        // Non salvo un "escluso" fisso: se il pagamento torna "Da pagare" deve rientrare nel prossimo invito.
         render();
         UI().toast(`${lista.length} contratti segnati come pagati`);
     } catch (e) {
@@ -528,6 +546,8 @@ function collega() {
         const tipo = $("extraTipo").value;
         const valore = num($("extraImporto").value);
         if (!valore) { UI().toast("Indica l'importo.", "error"); $("extraImporto").focus(); return; }
+        await caricaVoci();
+        if (k !== chiaveInvito() || !vociCache[k]) { UI().toast("Voci dell'invito non ancora caricate: riprova tra un attimo.", "error"); return; }
         const voce = { id: `v${Date.now()}`, tipo, descrizione: $("extraDescrizione").value.trim(), importo: tipo === "rettifica" ? valore : Math.abs(valore) };
         vociCache[k] = [...voci(), voce];
         render();
@@ -538,6 +558,7 @@ function collega() {
         const b = e.target.closest("[data-del-voce]");
         if (!b || !(await UI().conferma("Eliminare questa voce dall'invito?", { ok: "Elimina", pericolo: true }))) return;
         const k = chiaveInvito();
+        if (!vociCache[k]) return;
         const prima = voci();
         vociCache[k] = prima.filter((x) => x.id !== b.dataset.delVoce);
         render();
@@ -577,7 +598,9 @@ function collega() {
         if (!v) { UI().toast("Scegli prima un venditore.", "info"); return; }
         const dati = { ragioneSociale: $("vdNome").value.trim(), codiceFiscale: $("vdCf").value.trim().toUpperCase(), partitaIva: $("vdPiva").value.trim(), indirizzo: $("vdIndirizzo").value.trim(), iban: $("vdIban").value.replace(/\s/g, "").toUpperCase() };
         try {
-            await setDoc(doc(db, "vendorProfiles", slug(v)), { nome: v, fatturazione: dati, updatedAt: serverTimestamp() }, { merge: true });
+            // Salvo solo i dati di fatturazione: scrivendo anche il nome si rinominava il profilo
+            // (o se ne creava uno "fantasma" per un venditore presente solo nei contratti).
+            await setDoc(doc(db, "vendorProfiles", idProfili(v)[0]), { fatturazione: dati, updatedAt: serverTimestamp() }, { merge: true });
             datiVenditore[v] = dati;
             UI().toast(`Dati di ${v} salvati`);
         } catch (err) { console.error(err); UI().toast("Dati non salvati.", "error"); }
@@ -593,8 +616,9 @@ async function avvia() {
     const stato = $("firebaseStatus");
     try {
         const [dati, nomi] = await Promise.all([readCollection("contracts"), readVendorNames([]).catch(() => ({ tutti: [] }))]);
-        contratti = dati.map(normalizza);
         venditori = nomi.tutti || [];
+        // Stesso venditore scritto con maiuscole o spazi diversi nei contratti: un solo nome nel menu.
+        contratti = dati.map(normalizza).map((c) => ({ ...c, venditore: canonicalVendorName(c.venditore, getVendors()) }));
         popolaVenditori();
         stato.textContent = `Online · ${contratti.length} contratti`;
         stato.className = "firebase-status online";

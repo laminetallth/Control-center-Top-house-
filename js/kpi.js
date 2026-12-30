@@ -1,4 +1,4 @@
-import { formatEuro } from "./formatters.js";
+import { formatEuro, parseNumero } from "./formatters.js";
 import { readCollection } from "./firebase-data.js";
 const MESI = (window.TopHouseMesi ? window.TopHouseMesi() : [
     ["2026-01", "Gennaio 2026"], ["2026-02", "Febbraio 2026"], ["2026-03", "Marzo 2026"],
@@ -26,7 +26,7 @@ const KPI_COMPARISON_CONFIG = [
 ];
 
 function testo(valore){ return String(valore || "").trim(); }
-function numero(valore){ return Number(valore || 0) || 0; }
+function numero(valore){ return parseNumero(valore); }
 function praticaValida(c){ return testo(c.stato) === "OK" || testo(c.stato) === "Pagato"; }
 
 
@@ -86,11 +86,13 @@ function calculatePercentageChange(current, previous){
         return { value: 0, label: "0%", direction: "neutral" };
     }
 
-    if(previous === 0 && current > 0){
-        return { value: 100, label: "+100%", direction: "positive" };
+    // Nessun valore il mese prima: una percentuale non ha senso (prima usciva "+100%" o "-Infinity%").
+    if(previous === 0){
+        return { value: 0, label: "Nuovo", direction: current > 0 ? "positive" : "negative" };
     }
 
-    const change = ((current - previous) / previous) * 100;
+    // Math.abs: con un valore precedente negativo il segno della variazione usciva al contrario.
+    const change = ((current - previous) / Math.abs(previous)) * 100;
     const rounded = Math.round(change);
 
     return {
@@ -144,15 +146,16 @@ function calcolaMetriche(contratti, investimenti){
     return { totale, ok, commodity, extraCommodity, commodityOk, extraCommodityOk, commodityPerc, extraCommodityPerc, okRate, ko, storni, margine, margineMedio, daIncassare, daPagare, investimenti: investimentiTot, roi, saldo, cashPressure };
 }
 
-function renderCards(m, precedente){
+function renderCards(m, precedente, confronto = true){
     const cards = KPI_COMPARISON_CONFIG.concat([
         { key:"saldo", label:"Saldo Operativo", type:"currency", mood:"up" },
         { key:"cashPressure", label:"Cash pressure", type:"currency", mood:"down" }
     ]);
     document.getElementById("mainKpiCards").innerHTML = cards.map(k => {
-        const delta = getDelta(m[k.key], precedente[k.key], k.mood === "down");
+        // Con "Tutte le mensilità" non c'è un mese precedente con cui confrontare.
+        const delta = confronto ? getDelta(m[k.key], precedente[k.key], k.mood === "down") : { label: "Totale", direction: "neutral" };
         return `
-        <div class="card kpi-card"><span class="kpi-corner-delta ${delta.direction}">${delta.label}</span><h4>${k.label}</h4><p>${format(m[k.key], k.type)}</p><small>Mese selezionato</small></div>
+        <div class="card kpi-card"><span class="kpi-corner-delta ${delta.direction}">${delta.label}</span><h4>${k.label}</h4><p>${format(m[k.key], k.type)}</p><small>${confronto ? "Mese selezionato" : "Tutte le mensilità"}</small></div>
     `;
     }).join("");
 }
@@ -261,7 +264,7 @@ function aggiornaPagina(){
     const attuale = calcolaMetriche(lista, invMese);
     const prev = mesePrecedente(mese);
     const precedente = calcolaMetriche(prev ? filtraContrattiMese(contratti, prev) : [], prev ? filtraInvestimentiMese(investimenti, prev) : []);
-    renderCards(attuale, precedente); renderComparison(attuale, precedente);
+    renderCards(attuale, precedente, !!prev); renderComparison(attuale, precedente);
     const serie = aggregaMesi(contratti, investimenti);
     renderBarChart("contractsTrend", serie, "totale", "number"); renderBarChart("marginTrend", serie, "margine", "currency"); renderBarChart("okRateTrend", serie, "okRate", "percent"); renderBarChart("investmentsTrend", serie, "investimenti", "currency");
     renderRevenueChart("partnerRevenueChart", aggregaFatturato(lista, "partner", "gettonePartner"), "Nessun fatturato partner nel periodo selezionato.");

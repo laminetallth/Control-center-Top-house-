@@ -1,94 +1,32 @@
-import { formatEuro } from "./formatters.js";
+import { formatEuro, parseNumero } from "./formatters.js";
 import { readCollection } from "./firebase-data.js";
-const PARTNER_REGISTRATI = [
-    {
-        nome: "Greenword",
-        categoria: "Luce / Gas",
-        descrizione: "Partner multi-gestore per luce e gas",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-greenword.png"
-    },
-    {
-        nome: "Onova",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-onova.png"
-    },
-    {
-        nome: "S4",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-s4.png"
-    },
-    {
-        nome: "Union",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-union.png"
-    },
-    {
-        nome: "EKO",
-        categoria: "Casa / Impianti",
-        descrizione: "Partner servizi casa e impianti",
-        servizi: ["Fotovoltaico", "Pompe di calore", "Climatizzatori"],
-        logo: "assets/partners/logo-eko.png"
-    },
-    {
-        nome: "WLD Impianti",
-        categoria: "Allarmi / Sicurezza",
-        descrizione: "Partner specializzato in sistemi di allarme e sicurezza",
-        servizi: ["Allarmi"],
-        logo: "assets/partners/logo-wldimpianti.png"
-    },
-    {
-        nome: "New costruction",
-        categoria: "Casa / Infissi",
-        descrizione: "Partner specializzato in infissi",
-        servizi: ["Infissi"],
-        logo: "assets/partners/logo-newcostruction.png"
-    },
-    {
-        nome: "Vita Group",
-        categoria: "Acqua / Depuratori",
-        descrizione: "Partner per depuratori acqua e servizi casa",
-        servizi: ["Depuratori", "Acqua", "Casa"],
-        logo: "assets/partners/logo-vitagroup.png"
-    },
-    {
-        nome: "GMC",
-        categoria: "Luce / Gas",
-        descrizione: "Partner collegato a PLENITUDE",
-        servizi: ["Luce", "Gas"],
-        gestoriCollegati: ["PLENITUDE"],
-        logo: ""
-    },
-    {
-        nome: "PROM UP",
-        categoria: "Multi-servizio",
-        descrizione: "Partner collegato a servizi energia, internet, telefonia e TV",
-        servizi: ["Luce", "Gas", "Internet", "Telefonia", "TV"],
-        gestoriCollegati: ["A2A", "ENEL DIGITAL", "MAGIX", "SKY", "FASTWEB", "EDISON", "TIM", "WIND", "VODAFONE"],
-        logo: ""
-    }
-];
+import { PARTNER_REGISTRATI, normalizzaPartner } from "./partners-store.js";
 
 function testo(valore){
     return String(valore || "").trim();
 }
 
 function numero(valore){
-    return Number(valore || 0);
+    return parseNumero(valore);
+}
+
+function escapeHtml(valore){
+    return testo(valore)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
 }
 
 function caricaContratti(){
-    const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+    try{
+        const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
 
-    if(Array.isArray(dati)){
-        return dati;
-    }
+        if(Array.isArray(dati)){
+            return dati;
+        }
+    }catch(error){}
 
     return [];
 }
@@ -179,6 +117,7 @@ function creaStatistichePartner(contratti){
             categoria: partner.categoria,
             descrizione: partner.descrizione,
             servizi: partner.servizi,
+            gestoriCollegati: partner.gestoriCollegati,
             logo: partner.logo,
             totale: 0,
             ok: 0,
@@ -193,7 +132,8 @@ function creaStatistichePartner(contratti){
 
     contratti.forEach(contratto => {
 
-        const nomePartner = testo(contratto.partner);
+        // "Greenworld", "promup", "onova"... contano sul partner registrato, come nella pagina Contratti.
+        const nomePartner = normalizzaPartner(contratto.partner);
 
         if(!nomePartner){
             return;
@@ -253,7 +193,8 @@ function creaStatistichePartner(contratti){
 
 function aggiornaCards(partner){
 
-    const totalePartner = PARTNER_REGISTRATI.length;
+    // Registrati + eventuali partner presenti solo nei contratti ("Altri Partner").
+    const totalePartner = partner.length;
 
     const totaleOk = partner.reduce((totale, p) => totale + p.ok, 0);
 
@@ -282,7 +223,8 @@ function renderPartnerCategorie(partner){
 
     container.innerHTML = "";
 
-    const categorie = [...new Set(PARTNER_REGISTRATI.map(p => p.categoria))];
+    // Anche le categorie dei partner non registrati ("Altri Partner"), altrimenti restano senza scheda.
+    const categorie = [...new Set([...PARTNER_REGISTRATI.map(p => p.categoria), ...partner.map(p => p.categoria)])];
 
     categorie.forEach(categoria => {
 
@@ -293,7 +235,7 @@ function renderPartnerCategorie(partner){
         blocco.className = "partner-category";
 
         blocco.innerHTML = `
-            <h2>${categoria}</h2>
+            <h2>${escapeHtml(categoria)}</h2>
             <p>${partnerCategoria.length} partner collegati a questa categoria</p>
             <div class="partner-grid"></div>
         `;
@@ -309,17 +251,17 @@ function renderPartnerCategorie(partner){
 
             card.innerHTML = `
                 <div class="partner-logo-box">
-                    <img src="${p.logo}" alt="${p.nome}" onerror="this.style.display='none'; this.parentElement.classList.add('no-logo');">
-                    <span>${iniziale(p.nome)}</span>
+                    <img src="${escapeHtml(p.logo)}" alt="${escapeHtml(p.nome)}" onerror="this.style.display='none'; this.parentElement.classList.add('no-logo');">
+                    <span>${escapeHtml(iniziale(p.nome))}</span>
                 </div>
 
                 <div class="partner-card-content">
                     <div class="partner-card-header">
-                        <h4>${p.nome}</h4>
+                        <h4>${escapeHtml(p.nome)}</h4>
                         <span class="badge ok">${p.ok} OK</span>
                     </div>
 
-                    <p>${p.descrizione}</p>
+                    <p>${escapeHtml(p.descrizione)}</p>
 
                     <div class="partner-services">
                         ${p.servizi.join(" · ")}
@@ -368,8 +310,8 @@ function renderClassificaPartner(partner){
         const row = document.createElement("tr");
 
         row.innerHTML = `
-            <td>${p.nome}</td>
-            <td>${p.categoria}</td>
+            <td>${escapeHtml(p.nome)}</td>
+            <td>${escapeHtml(p.categoria)}</td>
             <td>${p.totale}</td>
             <td>${p.ok}</td>
             <td>${p.ko}</td>
@@ -442,5 +384,9 @@ function aggiornaPaginaPartner(){
 
 document.getElementById("monthFilter").addEventListener("change", aggiornaPaginaPartner);
 
-async function inizializzaFirebase(){ try{ await readCollection("contracts"); }catch(error){ console.error(error); } aggiornaPaginaPartner(); }
+async function inizializzaFirebase(){
+    aggiornaPaginaPartner(); // primo disegno con l'ultima copia salvata
+    try{ await readCollection("contracts"); }catch(error){ console.error(error); }
+    aggiornaPaginaPartner();
+}
 inizializzaFirebase();

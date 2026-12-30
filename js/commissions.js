@@ -1,22 +1,17 @@
-import { formatEuro } from "./formatters.js";
-import { readCollection, readVendorNames } from "./firebase-data.js";
-const VENDITORI_REGISTRATI = [
-    "Antonio Attardi",
-    "Davide Marino",
-    "Fabio Magnago",
-    "Gabriele Straniero",
-    "Giuseppe Maresca",
-    "Lamine Tall",
-    "Morena Caccavo",
-    "Studio Cian"
-];
+import { formatEuro, parseNumero } from "./formatters.js";
+import { readCollection } from "./firebase-data.js";
+import { getVendors, loadVendors, canonicalVendorName, vendorKey } from "./vendors-store.js";
+import { normalizzaPartner } from "./partners-store.js";
+
+// Elenco unico dei venditori (js/vendors-store.js): lo stesso della pagina Venditori.
+let VENDITORI_REGISTRATI = getVendors().map(v => v.nome);
 
 function testo(valore){
     return String(valore || "").trim();
 }
 
 function numero(valore){
-    return Number(valore || 0);
+    return parseNumero(valore);
 }
 
 function escapeHtml(valore){
@@ -32,12 +27,19 @@ function slugVenditore(nome){
     return encodeURIComponent(nome);
 }
 
-function caricaContratti(){
-    const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+function nomeUfficiale(nome){
+    return canonicalVendorName(nome, getVendors());
+}
 
-    if(Array.isArray(dati)){
-        return dati;
-    }
+function caricaContratti(){
+    try{
+        const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+
+        if(Array.isArray(dati)){
+            // Stesso venditore scritto con maiuscole o spazi diversi: un solo nome.
+            return dati.map(c => ({ ...c, venditore: nomeUfficiale(c.venditore) }));
+        }
+    }catch(error){}
 
     return [];
 }
@@ -94,11 +96,11 @@ const searchInput = document.getElementById("searchInput");
 const vendorFilter = document.getElementById("vendorFilter");
 const paymentFilter = document.getElementById("paymentFilter");
 
-function popolaVenditori(altri = []){
+function popolaVenditori(){
 
     const selezionato = vendorFilter.value;
     const daiContratti = caricaContratti().map(c => testo(c.venditore)).filter(Boolean);
-    const venditori = [...new Set([...VENDITORI_REGISTRATI, ...altri, ...daiContratti])].sort((a, b) => a.localeCompare(b, "it"));
+    const venditori = [...new Set([...VENDITORI_REGISTRATI, ...daiContratti])].sort((a, b) => a.localeCompare(b, "it"));
 
     vendorFilter.innerHTML = `<option value="">Tutti i venditori</option>` + venditori
         .map(venditore => `<option value="${escapeHtml(venditore)}">${escapeHtml(venditore)}</option>`)
@@ -129,7 +131,7 @@ function getContrattiProvvigioni(){
 
         const matchVenditore =
             venditoreSelezionato === "" ||
-            testo(contratto.venditore) === venditoreSelezionato;
+            vendorKey(contratto.venditore) === vendorKey(venditoreSelezionato);
 
         const matchPagamento =
             pagamentoSelezionato === "" ||
@@ -390,7 +392,7 @@ function renderRegistro(lista){
             <td>${escapeHtml(c.dataInserimento)}</td>
             <td>${escapeHtml(c.nome)} ${escapeHtml(c.cognome)}</td>
             <td>${escapeHtml(c.venditore)}</td>
-            <td>${escapeHtml(c.partner)}</td>
+            <td>${escapeHtml(normalizzaPartner(c.partner))}</td>
             <td>${escapeHtml(c.gestore)}</td>
             <td>${escapeHtml(c.servizio)}</td>
             <td>${badgeStato(c.stato)}</td>
@@ -472,7 +474,7 @@ async function exportCommissionsExcel(){
                     <td>${escapeHtml(c.dataInserimento)}</td>
                     <td>${escapeHtml(c.nome)} ${escapeHtml(c.cognome)}</td>
                     <td>${escapeHtml(c.venditore)}</td>
-                    <td>${escapeHtml(c.partner)}</td>
+                    <td>${escapeHtml(normalizzaPartner(c.partner))}</td>
                     <td>${escapeHtml(c.gestore)}</td>
                     <td>${escapeHtml(c.servizio)}</td>
                     <td>${escapeHtml(c.stato)}</td>
@@ -637,6 +639,10 @@ async function exportCommissionsExcel(){
     link.click();
 }
 
+// I pulsanti della pagina usano onclick="...": le funzioni di un modulo vanno rese globali.
+window.exportCommissionsExcel = exportCommissionsExcel;
+window.resetCommissionFilters = resetCommissionFilters;
+
 monthFilter.addEventListener("change", aggiornaPagina);
 searchInput.addEventListener("input", aggiornaPagina);
 vendorFilter.addEventListener("change", aggiornaPagina);
@@ -645,10 +651,10 @@ paymentFilter.addEventListener("change", aggiornaPagina);
 popolaVenditori();
 
 async function inizializzaFirebase(){
+    aggiornaPagina(); // primo disegno con l'ultima copia salvata
     try{ await readCollection("contracts"); }catch(error){ console.error(error); }
-    let registrati = [];
-    try{ registrati = (await readVendorNames(VENDITORI_REGISTRATI)).tutti; }catch(error){ console.error(error); }
-    popolaVenditori(registrati);
+    try{ VENDITORI_REGISTRATI = (await loadVendors()).map(v => v.nome); }catch(error){ console.error(error); }
+    popolaVenditori();
     aggiornaPagina();
 }
 inizializzaFirebase();

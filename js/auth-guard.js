@@ -4,7 +4,7 @@ onAuthStateChanged(auth, (user) => {
     if (!user) {
         const p = window.location.pathname;
         const pagina = p.substring(p.lastIndexOf("/") + 1) || "index.html";
-        window.location.replace(`login.html?next=${encodeURIComponent(pagina + window.location.search)}`);
+        window.location.replace(`login.html?next=${encodeURIComponent(pagina + window.location.search + window.location.hash)}`);
         return;
     }
 

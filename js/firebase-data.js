@@ -120,16 +120,8 @@ export async function saveVendorStatuses(statuses){
   localStorage.setItem("statiVenditoriTopHouse", JSON.stringify(statuses || {}));
 }
 
-// Elenco venditori: quelli storici passati dalla pagina + quelli aggiunti da "Venditori" (raccolta vendorProfiles).
+// Elenco venditori: ora vive in vendors-store.js (anagrafica unica). Resta qui per le pagine che lo importano da questo file.
 export async function readVendorNames(baseNames = []){
-  let profili = [];
-  try{ profili = await readCollection("vendorProfiles"); }
-  catch(e){ profili = readLocal("vendorProfilesTopHouse", []); }
-  const pulisci = v => String(v || "").trim();
-  const inattivi = new Set(profili.filter(v => v.attivo === false).map(v => pulisci(v.nome)));
-  const tutti = [...new Set([...baseNames.map(pulisci), ...profili.map(v => pulisci(v.nome))].filter(Boolean))];
-  return {
-    tutti: tutti.sort((a, b) => a.localeCompare(b, "it")),
-    attivi: tutti.filter(nome => !inattivi.has(nome)).sort((a, b) => a.localeCompare(b, "it"))
-  };
+  const store = await import("./vendors-store.js");
+  return store.readVendorNames(baseNames);
 }

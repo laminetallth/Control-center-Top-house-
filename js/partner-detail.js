@@ -1,79 +1,6 @@
-import { formatEuro } from "./formatters.js";
+import { formatEuro, parseNumero } from "./formatters.js";
 import { readCollection } from "./firebase-data.js";
-const PARTNER_REGISTRATI = [
-    {
-        nome: "Greenword",
-        categoria: "Luce / Gas",
-        descrizione: "Partner multi-gestore per luce e gas",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-greenword.png"
-    },
-    {
-        nome: "Onova",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-onova.png"
-    },
-    {
-        nome: "S4",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-s4.png"
-    },
-    {
-        nome: "Union",
-        categoria: "Luce / Gas",
-        descrizione: "Partner diretto energia",
-        servizi: ["Luce", "Gas", "Luce + Gas"],
-        logo: "assets/partners/logo-union.png"
-    },
-    {
-        nome: "EKO",
-        categoria: "Casa / Impianti",
-        descrizione: "Partner servizi casa e impianti",
-        servizi: ["Fotovoltaico", "Pompe di calore", "Climatizzatori"],
-        logo: "assets/partners/logo-eko.png"
-    },
-    {
-        nome: "WLD Impianti",
-        categoria: "Allarmi / Sicurezza",
-        descrizione: "Partner specializzato in sistemi di allarme e sicurezza",
-        servizi: ["Allarmi"],
-        logo: "assets/partners/logo-wldimpianti.png"
-    },
-    {
-        nome: "New costruction",
-        categoria: "Casa / Infissi",
-        descrizione: "Partner specializzato in infissi",
-        servizi: ["Infissi"],
-        logo: "assets/partners/logo-newcostruction.png"
-    },
-    {
-        nome: "Vita Group",
-        categoria: "Acqua / Depuratori",
-        descrizione: "Partner per depuratori acqua e servizi casa",
-        servizi: ["Depuratori", "Acqua", "Casa"],
-        logo: "assets/partners/logo-vitagroup.png"
-    },
-    {
-        nome: "GMC",
-        categoria: "Luce / Gas",
-        descrizione: "Partner collegato a PLENITUDE",
-        servizi: ["Luce", "Gas"],
-        gestoriCollegati: ["PLENITUDE"],
-        logo: ""
-    },
-    {
-        nome: "PROM UP",
-        categoria: "Multi-servizio",
-        descrizione: "Partner collegato a servizi energia, internet, telefonia e TV",
-        servizi: ["Luce", "Gas", "Internet", "Telefonia", "TV"],
-        gestoriCollegati: ["A2A", "ENEL DIGITAL", "MAGIX", "SKY", "FASTWEB", "EDISON", "TIM", "WIND", "VODAFONE"],
-        logo: ""
-    }
-];
+import { PARTNER_REGISTRATI, normalizzaPartner } from "./partners-store.js";
 
 function testo(valore){
     return String(valore || "").trim();
@@ -84,7 +11,7 @@ function normalizzaTesto(value){
 }
 
 function numero(valore){
-    return Number(valore || 0);
+    return parseNumero(valore);
 }
 
 function escapeHtml(valore){
@@ -106,11 +33,13 @@ function iniziale(nome){
 }
 
 function caricaContratti(){
-    const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+    try{
+        const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
 
-    if(Array.isArray(dati)){
-        return dati;
-    }
+        if(Array.isArray(dati)){
+            return dati;
+        }
+    }catch(error){}
 
     return [];
 }
@@ -167,29 +96,9 @@ function calcolaMargine(contratto){
     return numero(contratto.gettonePartner) - numero(contratto.gettoneVenditore);
 }
 
+// Stessa regola della pagina Contratti e della pagina Partner (js/partners-store.js).
 function normalizzaNomePartner(nome){
-
-    const valore = testo(nome).toLowerCase();
-
-    if(valore === "greenworld"){
-        return "Greenword";
-    }
-
-    if(valore === "new construction"){
-        return "New costruction";
-    }
-
-    if(valore === "wld"){
-        return "WLD Impianti";
-    }
-
-    if(valore === "vita group" || valore === "vitagroup"){
-        return "Vita Group";
-    }
-
-    const trovato = PARTNER_REGISTRATI.find(p => p.nome.toLowerCase() === valore);
-
-    return trovato ? trovato.nome : testo(nome);
+    return normalizzaPartner(nome);
 }
 
 function trovaPartner(nome){
@@ -205,7 +114,7 @@ function trovaPartner(nome){
     };
 }
 
-const nomePartnerUrl = decodeURIComponent(getParametro("partner"));
+const nomePartnerUrl = getParametro("partner"); // URLSearchParams decodifica già: una seconda decodifica bloccava i nomi con "%"
 const partner = trovaPartner(nomePartnerUrl);
 
 const monthFilter = document.getElementById("monthFilter");
@@ -345,7 +254,7 @@ function renderContratti(lista){
         const row = document.createElement("tr");
 
         row.innerHTML = `
-            <td colspan="14" style="text-align:center; padding:30px; color:#6b7280; font-weight:bold;">
+            <td colspan="15" style="text-align:center; padding:30px; color:#6b7280; font-weight:bold;">
                 Nessun contratto trovato per questo partner.
             </td>
         `;
@@ -384,24 +293,22 @@ function renderContratti(lista){
     });
 }
 
+function annoGrafico(){
+    const scelto = testo(monthFilter.value).slice(0, 4);
+    return /^\d{4}$/.test(scelto) ? scelto : String(new Date().getFullYear());
+}
+
 function creaDatiMensili(){
 
     const contratti = filtraContrattiPartnerSenzaMese();
 
-    const mesi = [
-        { value: "2026-01", label: "Gen" },
-        { value: "2026-02", label: "Feb" },
-        { value: "2026-03", label: "Mar" },
-        { value: "2026-04", label: "Apr" },
-        { value: "2026-05", label: "Mag" },
-        { value: "2026-06", label: "Giu" },
-        { value: "2026-07", label: "Lug" },
-        { value: "2026-08", label: "Ago" },
-        { value: "2026-09", label: "Set" },
-        { value: "2026-10", label: "Ott" },
-        { value: "2026-11", label: "Nov" },
-        { value: "2026-12", label: "Dic" }
-    ];
+    // Anno del mese scelto nel filtro; con "Tutte le mensilità" l'anno in corso.
+    const anno = annoGrafico();
+    const etichette = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+    const mesi = etichette.map((label, indice) => ({
+        value: `${anno}-${String(indice + 1).padStart(2, "0")}`,
+        label
+    }));
 
     return mesi.map(mese => {
 
@@ -411,6 +318,7 @@ function creaDatiMensili(){
 
         return {
             mese: mese.label,
+            totale: sommaUnita(contrattiMese),
             ok: sommaUnita(contrattiMese.filter(c => praticaValida(c))),
             ko: sommaUnita(contrattiMese.filter(c => c.stato === "KO")),
             storni: sommaUnita(contrattiMese.filter(c => c.stato === "Storno")),
@@ -433,14 +341,20 @@ function renderGraficoMensile(){
 
     const maxValore = Math.max(
         1,
-        ...dati.map(d => d.ok + d.ko + d.storni)
+        ...dati.map(d => d.totale)
     );
 
     container.innerHTML = "";
 
+    const titoloGrafico = container.closest(".box")?.querySelector(".section-title p");
+    if(titoloGrafico){
+        titoloGrafico.innerText = `Totale pratiche collegate al partner per mese · ${annoGrafico()}`;
+    }
+
     dati.forEach(dato => {
 
-        const totale = dato.ok + dato.ko + dato.storni;
+        // Tutte le pratiche del mese, comprese quelle ancora inserite / in lavorazione.
+        const totale = dato.totale;
         const altezza = Math.max(8, Math.round((totale / maxValore) * 150));
 
         const item = document.createElement("div");
@@ -894,10 +808,18 @@ function printPartnerReport(){
     window.print();
 }
 
+// I pulsanti della pagina usano onclick="...": le funzioni di un modulo vanno rese globali.
+window.exportPartnerExcel = exportPartnerExcel;
+window.printPartnerReport = printPartnerReport;
+
 monthFilter.addEventListener("change", aggiornaPagina);
 
 
 aggiornaProfilo();
 
-async function inizializzaFirebase(){ try{ await readCollection("contracts"); }catch(error){ console.error(error); } aggiornaPagina(); }
+async function inizializzaFirebase(){
+    aggiornaPagina(); // primo disegno con l'ultima copia salvata
+    try{ await readCollection("contracts"); }catch(error){ console.error(error); }
+    aggiornaPagina();
+}
 inizializzaFirebase();

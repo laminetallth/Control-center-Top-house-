@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Report - Top House Gestionale</title>
 
-    <link rel="stylesheet" href="css/style.css?v=4000">
-    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/style.css?v=4300">
+    <link rel="stylesheet" href="css/theme.css?v=4300">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#d90429">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/app-icons/favicon-32.png">
@@ -173,27 +173,35 @@
 
     </main>
 
-    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/ui-state.js?v=4300"></script>
 
-    <script src="js/menu.js?v=4000"></script>
-    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script src="js/menu.js?v=4300"></script>
+    <script type="module" src="js/auth-guard.js?v=4300"></script>
     <script type="module">
-        import { formatEuro } from "./js/formatters.js";
+        import { formatEuro, parseNumero } from "./js/formatters.js";
         import { readCollection } from "./js/firebase-data.js";
+        import { canonicalVendorName, loadVendors } from "./js/vendors-store.js";
+        import { normalizzaPartner } from "./js/partners-store.js";
         function testo(valore){
             return String(valore || "").trim();
         }
 
         function numero(valore){
-            return Number(valore || 0);
+            return parseNumero(valore);
+        }
+
+        function esc(valore){
+            return testo(valore).replace(/[&<>'"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c]));
         }
 
         function caricaContratti(){
-            const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
+            try{
+                const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
 
-            if(Array.isArray(dati)){
-                return dati;
-            }
+                if(Array.isArray(dati)){
+                    return dati;
+                }
+            }catch(error){}
 
             return [];
         }
@@ -278,7 +286,7 @@
 
             contratti.forEach(c => {
 
-                const nome = testo(c.venditore);
+                const nome = canonicalVendorName(c.venditore);
 
                 if(!nome){
                     return;
@@ -336,7 +344,7 @@
                 const row = document.createElement("tr");
 
                 row.innerHTML = `
-                    <td>${v.nome}</td>
+                    <td>${esc(v.nome)}</td>
                     <td>${v.totale}</td>
                     <td>${v.ok}</td>
                     <td>${v.ko}</td>
@@ -357,7 +365,7 @@
 
             contratti.forEach(c => {
 
-                const nome = testo(c.partner);
+                const nome = normalizzaPartner(c.partner);
 
                 if(!nome){
                     return;
@@ -423,7 +431,7 @@
                 const row = document.createElement("tr");
 
                 row.innerHTML = `
-                    <td>${p.nome}</td>
+                    <td>${esc(p.nome)}</td>
                     <td>${p.totale}</td>
                     <td>${p.ok}</td>
                     <td>${p.ko}</td>
@@ -440,7 +448,9 @@
 
         document.getElementById("monthFilter").addEventListener("change", aggiornaReport);
 
-        try{ await readCollection("contracts"); }catch(error){ console.error(error); }
+        aggiornaReport(); // primo disegno con l'ultima copia salvata
+        // L'anagrafica venditori serve a unire i nomi scritti in modo diverso (maiuscole, spazi).
+        await Promise.all([readCollection("contracts"), loadVendors()].map(p => p.catch(error => console.error(error))));
         aggiornaReport();
     </script>
 

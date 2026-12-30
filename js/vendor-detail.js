@@ -1,62 +1,14 @@
-import { formatEuro } from "./formatters.js";
-import { readCollection, saveVendorStatuses } from "./firebase-data.js";
-const VENDITORI_REGISTRATI = [
-    {
-        nome: "Antonio Attardi",
-        zona: "Lombardia",
-        ruolo: "Venditore",
-        foto: "assets/vendors/antonio-attardi.png"
-    },
-    {
-        nome: "Davide Marino",
-        zona: "Praia a Mare",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Fabio Magnago",
-        zona: "Empoli",
-        ruolo: "Venditore",
-        foto: "assets/vendors/fabio-magnago.png"
-    },
-    {
-        nome: "Gabriele Straniero",
-        zona: "Italia",
-        ruolo: "Direttore zona Italia",
-        foto: "assets/vendors/gabriele-straniero.png"
-    },
-    {
-        nome: "Giuseppe Maresca",
-        zona: "Empoli",
-        ruolo: "Venditore",
-        foto: "assets/vendors/giuseppe-maresca.png"
-    },
-    {
-        nome: "Lamine Tall",
-        zona: "Lombardia",
-        ruolo: "Venditore Lombardia",
-        foto: "assets/vendors/lamine-tall.png"
-    },
-    {
-        nome: "Morena Caccavo",
-        zona: "Lombardia",
-        ruolo: "Venditore",
-        foto: ""
-    },
-    {
-        nome: "Studio Cian",
-        zona: "Cassano Magnago",
-        ruolo: "Venditore",
-        foto: ""
-    }
-];
+import { formatEuro, parseNumero } from "./formatters.js";
+import { readCollection } from "./firebase-data.js";
+import { getVendors, loadVendors, onVendorsChange, findVendor, setVendorActive, vendorKey } from "./vendors-store.js";
+import { normalizzaPartner } from "./partners-store.js";
 
 function testo(valore){
     return String(valore || "").trim();
 }
 
 function numero(valore){
-    return Number(valore || 0);
+    return parseNumero(valore);
 }
 
 function getParametro(nome){
@@ -109,34 +61,6 @@ function badgeAffiliato(stato){
     return `<span class="badge ${classe}">${escapeHtml(stato || "-")}</span>`;
 }
 
-function caricaStatiVenditori(){
-    const stati = JSON.parse(localStorage.getItem("statiVenditoriTopHouse"));
-
-    if(stati && typeof stati === "object"){
-        return stati;
-    }
-
-    return {};
-}
-
-async function salvaStatoVenditore(nome, stato){
-
-    const stati = caricaStatiVenditori();
-
-    stati[nome] = stato;
-
-    localStorage.setItem("statiVenditoriTopHouse", JSON.stringify(stati));
-    try{ await saveVendorStatuses(stati); }catch(error){ console.error(error); }
-}
-
-function statoVenditore(nome){
-
-    const stati = caricaStatiVenditori();
-
-    return stati[nome] || "Attivo";
-}
-
-
 function getContractCategory(contratto){
     const servizio = String(contratto.servizio || "")
         .toLowerCase()
@@ -181,17 +105,24 @@ function calcolaMargine(contratto){
     return numero(contratto.gettonePartner) - numero(contratto.gettoneVenditore);
 }
 
-function trovaVenditore(nome){
-    return VENDITORI_REGISTRATI.find(v => v.nome === nome) || {
+// Il profilo arriva dall'anagrafica condivisa (js/vendors-store.js): stessi dati della pagina Venditori.
+function trovaVenditore(nome, lista){
+    return findVendor(nome, lista) || {
         nome: nome,
         zona: "-",
         ruolo: "Venditore",
-        foto: ""
+        foto: "",
+        attivo: true
     };
 }
 
-const nomeVenditore = decodeURIComponent(getParametro("vendor"));
-const venditore = trovaVenditore(nomeVenditore);
+const parametroVenditore = testo(getParametro("vendor"));
+let venditore = trovaVenditore(parametroVenditore, getVendors());
+let nomeVenditore = venditore.nome;
+
+function stessoVenditore(nome){
+    return vendorKey(nome) === vendorKey(nomeVenditore);
+}
 
 const monthFilter = document.getElementById("monthFilter");
 
@@ -203,7 +134,7 @@ function filtraContrattiVenditore(){
 
     return tuttiContratti.filter(contratto => {
 
-        const matchVenditore = testo(contratto.venditore) === nomeVenditore;
+        const matchVenditore = stessoVenditore(contratto.venditore);
 
         const meseContratto = testo(contratto.dataInserimento).slice(0, 7);
 
@@ -221,7 +152,7 @@ function filtraContrattiVenditoreSenzaMese(){
     const tuttiContratti = caricaContratti();
 
     return tuttiContratti.filter(contratto => {
-        return testo(contratto.venditore) === nomeVenditore;
+        return stessoVenditore(contratto.venditore);
     });
 }
 
@@ -234,6 +165,9 @@ function aggiornaProfilo(){
 
     const photo = document.getElementById("vendorPhoto");
     const photoBox = document.getElementById("vendorPhotoBox");
+
+    photoBox.classList.remove("no-photo");
+    photo.style.display = "";
 
     if(venditore.foto){
         photo.src = venditore.foto;
@@ -248,19 +182,19 @@ function aggiornaProfilo(){
         photoBox.classList.add("no-photo");
     }
 
-    const statoAttuale = statoVenditore(venditore.nome);
+    const statoAttuale = venditore.attivo === false ? "Non attivo" : "Attivo";
 
     const vendorInfoList = document.querySelector(".vendor-info-list");
 
     vendorInfoList.innerHTML = `
         <div>
             <strong>Regione / Zona</strong>
-            <span>${venditore.zona || "-"}</span>
+            <span>${escapeHtml(venditore.zona || "-")}</span>
         </div>
 
         <div>
             <strong>Ruolo</strong>
-            <span>${venditore.ruolo || "Venditore"}</span>
+            <span>${escapeHtml(venditore.ruolo || "Venditore")}</span>
         </div>
 
         <div>
@@ -276,14 +210,27 @@ function aggiornaProfilo(){
 
     statusSelect.value = statoAttuale;
 
-    statusSelect.addEventListener("change", function(){
-        salvaStatoVenditore(venditore.nome, statusSelect.value);
-        alert("Stato aggiornato: " + statusSelect.value);
+    statusSelect.disabled = !nomeVenditore;
+
+    statusSelect.addEventListener("change", async function(){
+        const scelto = statusSelect.value;
+        statusSelect.disabled = true;
+        try{
+            // Vale per tutto il gestionale: pagina Venditori, Contratti, Provvigioni...
+            await setVendorActive(nomeVenditore, scelto === "Attivo");
+            alert("Stato aggiornato: " + scelto);
+        }catch(error){
+            console.error(error);
+            statusSelect.value = scelto === "Attivo" ? "Non attivo" : "Attivo";
+            alert("Impossibile salvare lo stato. Riprova.");
+        }finally{
+            statusSelect.disabled = false;
+        }
     });
 }
 
 function filtraAffiliatiVenditore(){
-    return caricaAffiliati().filter(affiliato => testo(affiliato.venditoreCollegato || affiliato.venditore) === nomeVenditore);
+    return caricaAffiliati().filter(affiliato => stessoVenditore(affiliato.venditoreCollegato || affiliato.venditore));
 }
 
 function renderAffiliatiVenditore(){
@@ -377,7 +324,7 @@ function renderContratti(lista){
         const row = document.createElement("tr");
 
         row.innerHTML = `
-            <td colspan="14" style="text-align:center; padding:30px; color:#6b7280; font-weight:bold;">
+            <td colspan="15" style="text-align:center; padding:30px; color:#6b7280; font-weight:bold;">
                 Nessun contratto trovato per questo collaboratore.
             </td>
         `;
@@ -394,21 +341,21 @@ function renderContratti(lista){
         const row = document.createElement("tr");
 
         row.innerHTML = `
-            <td>${contratto.id || ""}</td>
-            <td>${contratto.dataInserimento || ""}</td>
-            <td>${contratto.dataEsito || ""}</td>
-            <td>${contratto.nome || ""}</td>
-            <td>${contratto.cognome || ""}</td>
-            <td>${contratto.partner || ""}</td>
-            <td>${contratto.gestore || ""}</td>
-            <td>${contratto.servizio || ""}</td>
+            <td>${escapeHtml(contratto.id)}</td>
+            <td>${escapeHtml(contratto.dataInserimento)}</td>
+            <td>${escapeHtml(contratto.dataEsito)}</td>
+            <td>${escapeHtml(contratto.nome)}</td>
+            <td>${escapeHtml(contratto.cognome)}</td>
+            <td>${escapeHtml(normalizzaPartner(contratto.partner))}</td>
+            <td>${escapeHtml(contratto.gestore)}</td>
+            <td>${escapeHtml(contratto.servizio)}</td>
             <td>${getContractCategory(contratto)}</td>
-            <td>${contratto.stato || ""}</td>
+            <td>${escapeHtml(contratto.stato)}</td>
             <td>${formatEuro(contratto.gettonePartner || 0)}</td>
             <td>${formatEuro(contratto.gettoneVenditore || 0)}</td>
             <td>${formatEuro(margine)}</td>
-            <td>${contratto.pagamentoVenditore || ""}</td>
-            <td>${contratto.note || ""}</td>
+            <td>${escapeHtml(contratto.pagamentoVenditore)}</td>
+            <td>${escapeHtml(contratto.note)}</td>
         `;
 
         tbody.appendChild(row);
@@ -416,24 +363,22 @@ function renderContratti(lista){
     });
 }
 
+function annoGrafico(){
+    const scelto = testo(monthFilter.value).slice(0, 4);
+    return /^\d{4}$/.test(scelto) ? scelto : String(new Date().getFullYear());
+}
+
 function creaDatiMensili(){
 
     const contratti = filtraContrattiVenditoreSenzaMese();
 
-    const mesi = [
-        { value: "2026-01", label: "Gen" },
-        { value: "2026-02", label: "Feb" },
-        { value: "2026-03", label: "Mar" },
-        { value: "2026-04", label: "Apr" },
-        { value: "2026-05", label: "Mag" },
-        { value: "2026-06", label: "Giu" },
-        { value: "2026-07", label: "Lug" },
-        { value: "2026-08", label: "Ago" },
-        { value: "2026-09", label: "Set" },
-        { value: "2026-10", label: "Ott" },
-        { value: "2026-11", label: "Nov" },
-        { value: "2026-12", label: "Dic" }
-    ];
+    // Anno del mese scelto nel filtro; con "Tutte le mensilità" l'anno in corso.
+    const anno = annoGrafico();
+    const etichette = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+    const mesi = etichette.map((label, indice) => ({
+        value: `${anno}-${String(indice + 1).padStart(2, "0")}`,
+        label
+    }));
 
     return mesi.map(mese => {
 
@@ -443,6 +388,7 @@ function creaDatiMensili(){
 
         return {
             mese: mese.label,
+            totale: sommaUnita(contrattiMese),
             ok: sommaUnita(contrattiMese.filter(c => c.stato === "OK" || c.stato === "Pagato")),
             ko: sommaUnita(contrattiMese.filter(c => c.stato === "KO")),
             storni: sommaUnita(contrattiMese.filter(c => c.stato === "Storno")),
@@ -462,14 +408,20 @@ function renderGraficoMensile(){
 
     const maxValore = Math.max(
         1,
-        ...dati.map(d => d.ok + d.ko + d.storni)
+        ...dati.map(d => d.totale)
     );
 
     container.innerHTML = "";
 
+    const titoloGrafico = container.closest(".box")?.querySelector(".section-title p");
+    if(titoloGrafico){
+        titoloGrafico.innerText = `Totale pratiche per mese · ${annoGrafico()}`;
+    }
+
     dati.forEach(dato => {
 
-        const totale = dato.ok + dato.ko + dato.storni;
+        // Tutte le pratiche del mese, comprese quelle ancora inserite / in lavorazione.
+        const totale = dato.totale;
         const altezza = Math.max(8, Math.round((totale / maxValore) * 150));
 
         const item = document.createElement("div");
@@ -528,7 +480,26 @@ function printVendorReport(){
     window.print();
 }
 
+// I pulsanti della pagina usano onclick="...": le funzioni di un modulo vanno rese globali.
+window.exportVendorExcel = exportVendorExcel;
+window.printVendorReport = printVendorReport;
+
 monthFilter.addEventListener("change", aggiornaPagina);
 
-async function inizializzaFirebase(){ try{ await readCollection("contracts"); await readCollection("affiliates"); await readCollection("vendorStatuses"); }catch(error){ console.error(error); } aggiornaProfilo(); aggiornaPagina(); }
+function applicaAnagrafica(lista){
+    venditore = trovaVenditore(parametroVenditore, lista);
+    nomeVenditore = venditore.nome;
+    aggiornaProfilo();
+}
+
+// Modifiche fatte altrove (o in questa scheda) aggiornano subito il profilo.
+onVendorsChange(applicaAnagrafica);
+
+async function inizializzaFirebase(){
+    aggiornaProfilo();
+    aggiornaPagina(); // primo disegno con l'ultima copia salvata
+    await Promise.all(["contracts", "affiliates"].map(nome => readCollection(nome).catch(error => console.error(error))));
+    try{ applicaAnagrafica(await loadVendors()); }catch(error){ console.error(error); }
+    aggiornaPagina();
+}
 inizializzaFirebase();

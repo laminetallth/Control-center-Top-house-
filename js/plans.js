@@ -1,5 +1,5 @@
 import { formatEuro } from "./formatters.js";
-import { readVendorNames } from "./firebase-data.js";
+import { readVendorNames, readCollection } from "./firebase-data.js";
 import {
     caricaIndice, immaginePagina, impostaChiave, leggiAssegnazioni, salvaAssegnazione,
     leggiTariffePersonalizzate, salvaTariffaPersonalizzata, eliminaTariffaPersonalizzata,
@@ -70,9 +70,12 @@ function renderRail(gruppi) {
 }
 
 function evidenzia(t, q) {
-    const s = esc(t);
-    if (!q) return s;
-    return q.split(/\s+/).filter(Boolean).reduce((acc, w) => acc.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig"), "<mark>$1</mark>"), s);
+    // Evidenzio sul testo originale e poi lo proteggo: prima una seconda parola cercata
+    // poteva finire dentro il tag <mark> appena inserito e rompere la pagina.
+    const parole = String(q || "").split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (!parole.length) return esc(t);
+    return String(t ?? "").split(new RegExp(`(${parole.join("|")})`, "ig"))
+        .map((pezzo, i) => (i % 2 ? `<mark>${esc(pezzo)}</mark>` : esc(pezzo))).join("");
 }
 
 function tabellaSezione(s, q) {
@@ -179,6 +182,8 @@ function renderPersonalizzati() {
     sel.innerHTML = `<optgroup label="Personalizzato / STD">${speciali.map((v) => `<option>${esc(v)}</option>`).join("")}</optgroup>
         <optgroup label="Altri venditori">${altri.map((v) => `<option>${esc(v)}</option>`).join("")}</optgroup>`;
     sel.value = corrente;
+    // Valore ricordato non più in elenco: senza questo il menu restava vuoto e la tariffa si salvava senza venditore.
+    if (!sel.value && sel.options.length) sel.selectedIndex = 0;
     const gs = $("customGestore");
     if (!gs.options.length) gs.innerHTML = `<option value="">Gestore…</option>` + opzioniGestori().map((g) => `<option>${esc(g)}</option>`).join("");
     const lista = tariffe.filter((t) => t.venditore === sel.value).sort((a, b) => `${a.gestore}${a.voce}`.localeCompare(`${b.gestore}${b.voce}`));
@@ -188,6 +193,15 @@ function renderPersonalizzati() {
         <tbody>${lista.length ? lista.map((t) => `<tr><td><strong>${esc(t.gestore)}</strong></td><td>${esc(t.voce || "Tutte")}</td><td class="num">${formatEuro(t.gettone)}</td>
             <td class="num"><button type="button" class="th-icon-btn danger" data-del="${esc(t.firestoreId)}" title="Elimina">🗑</button></td></tr>`).join("")
             : `<tr><td colspan="4" class="th-empty">Nessuna tariffa per ${esc(sel.value)}${piano ? ` (piano ${esc(piano)})` : ""}. Aggiungila qui sopra.</td></tr>`}</tbody>`;
+}
+
+// Importo scritto a mano: "12,50", "12.50" e "1.250,00" (come nel modulo dei contratti).
+// importo() serve per le tabelle dei piani e toglie tutti i punti: "12.50" diventava 1250.
+function importoInserito(valore) {
+    let t = String(valore ?? "").replace(/[€\s]/g, "");
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    const n = Number.parseFloat(t);
+    return Number.isFinite(n) ? n : NaN;
 }
 
 // ---------- Avvio ----------
@@ -233,7 +247,8 @@ async function avvia() {
     $("customVendor").addEventListener("change", () => { localStorage.setItem("th:piani:custom", $("customVendor").value); renderPersonalizzati(); });
     $("customForm").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const gettone = importo($("customGettone").value);
+        const gettone = importoInserito($("customGettone").value);
+        if (!$("customVendor").value) { UI().toast("Scegli il venditore a cui applicare la tariffa.", "error"); return; }
         if (!$("customGestore").value || !Number.isFinite(gettone)) { UI().toast("Indica gestore e gettone.", "error"); return; }
         try {
             const t = await salvaTariffaPersonalizzata({ venditore: $("customVendor").value, gestore: $("customGestore").value, voce: $("customVoce").value.trim(), gettone });
@@ -246,9 +261,11 @@ async function avvia() {
     $("customTable").addEventListener("click", async (e) => {
         const b = e.target.closest("[data-del]");
         if (!b || !(await UI().conferma("Eliminare questa tariffa personalizzata?", { ok: "Elimina", pericolo: true }))) return;
-        await eliminaTariffaPersonalizzata(b.dataset.del);
-        tariffe = tariffe.filter((t) => t.firestoreId !== b.dataset.del);
-        renderPersonalizzati();
+        try {
+            await eliminaTariffaPersonalizzata(b.dataset.del);
+            tariffe = tariffe.filter((t) => t.firestoreId !== b.dataset.del);
+            renderPersonalizzati();
+        } catch (err) { console.error(err); UI().toast("Tariffa non eliminata: riprova.", "error"); }
     });
 
     $("unlockForm").addEventListener("submit", async (e) => {
@@ -286,6 +303,14 @@ async function carica() {
     } catch (e) { console.warn(e); }
     venditori = [...new Set([...venditori, ...Object.keys(assegnazioni)])].sort((x, y) => x.localeCompare(y, "it"));
     mostra();
+    // Conteggi contratti e gestori arrivano dai contratti: li aggiorno dal cloud (dopo "Esci" la copia locale è vuota).
+    readCollection("contracts").then(() => {
+        const gs = $("customGestore"), scelto = gs.value;
+        gs.innerHTML = "";
+        mostra();
+        if (tab !== "personalizzati") return;
+        gs.value = scelto;
+    }).catch((e) => console.warn(e));
 }
 
 avvia();

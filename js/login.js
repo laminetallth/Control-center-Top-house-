@@ -9,7 +9,7 @@ const submitButton = document.getElementById("loginButton");
 // Dopo l'accesso torna alla pagina da cui si arrivava (non sempre alla dashboard).
 function destinazione() {
     const next = new URLSearchParams(window.location.search).get("next") || "";
-    return /^[a-z0-9-]+\.html(\?[^#]*)?$/i.test(next) && !next.startsWith("login") ? next : "index.html";
+    return /^[a-z0-9-]+\.html(\?[^#]*)?(#[\w-]*)?$/i.test(next) && !next.startsWith("login") ? next : "index.html";
 }
 
 function showError(message) {
@@ -36,7 +36,10 @@ form.addEventListener("submit", async (event) => {
         window.location.replace(destinazione());
     } catch (error) {
         accessoManuale = false;
-        showError("Email o password non corretti. Controlla le credenziali e riprova.");
+        const codice = String(error?.code || "");
+        showError(codice.includes("network") ? "Connessione assente o instabile: controlla la rete e riprova."
+            : codice.includes("too-many-requests") ? "Troppi tentativi: attendi qualche minuto e riprova."
+            : "Email o password non corretti. Controlla le credenziali e riprova.");
         submitButton.disabled = false;
         submitButton.textContent = "Accedi";
     }

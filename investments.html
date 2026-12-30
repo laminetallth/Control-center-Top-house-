@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Investimenti - Top House Gestionale</title>
 
-    <link rel="stylesheet" href="css/style.css?v=4000">
-    <link rel="stylesheet" href="css/theme.css?v=4000">
+    <link rel="stylesheet" href="css/style.css?v=4300">
+    <link rel="stylesheet" href="css/theme.css?v=4300">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#d90429">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/app-icons/favicon-32.png">
@@ -121,7 +121,7 @@
 
                 <div class="form-field">
                     <label>Importo €</label>
-                    <input type="number" id="investmentAmount" placeholder="Es. 1000" min="0" required>
+                    <input type="number" id="investmentAmount" placeholder="Es. 1000" min="0" step="0.01" required>
                 </div>
 
                 <button type="submit" class="save-btn">Salva Investimento</button>
@@ -165,12 +165,12 @@
 
     </main>
 
-    <script src="js/ui-state.js?v=4000"></script>
+    <script src="js/ui-state.js?v=4300"></script>
 
-    <script src="js/menu.js?v=4000"></script>
-    <script type="module" src="js/auth-guard.js?v=4000"></script>
+    <script src="js/menu.js?v=4300"></script>
+    <script type="module" src="js/auth-guard.js?v=4300"></script>
     <script type="module">
-        import { formatEuro } from "./js/formatters.js";
+        import { formatEuro, parseNumero } from "./js/formatters.js";
         import { readCollection, addDocument, deleteDocument } from "./js/firebase-data.js";
         function setFirebaseStatus(message, type){ const el = document.getElementById("firebaseStatus"); if(el){ el.textContent = message; el.className = `firebase-status ${type || ""}`.trim(); } }
         function testo(valore){
@@ -178,17 +178,24 @@
         }
 
         function numero(valore){
-            return Number(valore || 0);
+            return parseNumero(valore);
+        }
+
+        function esc(valore){
+            return testo(valore).replace(/[&<>'"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[c]));
+        }
+
+        function leggiLista(chiave){
+            try{
+                const dati = JSON.parse(localStorage.getItem(chiave));
+                return Array.isArray(dati) ? dati : [];
+            }catch(error){
+                return [];
+            }
         }
 
         function caricaInvestimenti(){
-            const dati = JSON.parse(localStorage.getItem("investimentiTopHouse"));
-
-            if(Array.isArray(dati)){
-                return dati;
-            }
-
-            return [];
+            return leggiLista("investimentiTopHouse");
         }
 
         function salvaInvestimenti(){
@@ -196,13 +203,7 @@
         }
 
         function caricaContratti(){
-            const dati = JSON.parse(localStorage.getItem("contrattiTopHouse"));
-
-            if(Array.isArray(dati)){
-                return dati;
-            }
-
-            return [];
+            return leggiLista("contrattiTopHouse");
         }
 
         function praticaValida(c){
@@ -224,7 +225,7 @@
                 return lista;
             }
 
-            return lista.filter(i => testo(i.data).slice(0, 7) === mese);
+            return lista.filter(i => testo(i.data || i.dataInserimento).slice(0, 7) === mese);
         }
 
         function filtraMeseContratti(lista){
@@ -255,7 +256,19 @@
 
             e.target.reset();
             aggiornaPagina();
-            try{ await addDocument("investments", nuovo); setFirebaseStatus("Dati sincronizzati", "online"); }catch(error){ console.error(error); setFirebaseStatus("Errore Firebase", "error"); }
+            try{
+                await addDocument("investments", nuovo);
+                investimenti = caricaInvestimenti(); // copia appena riallineata con il cloud
+                setFirebaseStatus("Dati sincronizzati", "online");
+            }catch(error){
+                console.error(error);
+                // Non salvato sul cloud: lo tolgo, altrimenti sparirebbe da solo al prossimo caricamento.
+                investimenti = investimenti.filter(i => String(i.id) !== String(nuovo.id));
+                salvaInvestimenti();
+                setFirebaseStatus("Errore Firebase: investimento non salvato", "error");
+                alert("Impossibile salvare l'investimento sul cloud. Controlla la connessione e riprova.");
+            }
+            aggiornaPagina();
         });
 
         async function eliminaInvestimento(id){
@@ -263,20 +276,49 @@
                 return;
             }
 
-            const old = investimenti.find(i => i.id === id);
-            investimenti = investimenti.filter(i => i.id !== id);
-            salvaInvestimenti();
+            // Gli id arrivano come numero dal pulsante e a volte come testo da Firebase: confronto come testo.
+            const old = investimenti.find(i => String(i.id) === String(id));
+            if(!old){
+                return;
+            }
+            try{
+                await deleteDocument("investments", old.firestoreId || old.localId || old.id);
+                investimenti = investimenti.filter(i => i !== old);
+                salvaInvestimenti();
+                setFirebaseStatus("Dati sincronizzati", "online");
+            }catch(error){
+                console.error(error);
+                setFirebaseStatus("Errore Firebase: investimento non eliminato", "error");
+                alert("Impossibile eliminare l'investimento. Riprova.");
+            }
             aggiornaPagina();
-            try{ await deleteDocument("investments", old?.firestoreId || old?.localId || id); setFirebaseStatus("Dati sincronizzati", "online"); }catch(error){ console.error(error); setFirebaseStatus("Errore Firebase", "error"); }
         }
 
-        function resetInvestimenti(){
-            if(!confirm("Vuoi svuotare tutti gli investimenti?")){
+        async function resetInvestimenti(){
+            if(investimenti.length === 0){
+                alert("Non ci sono investimenti da eliminare.");
                 return;
             }
 
-            investimenti = [];
+            if(!confirm(`Vuoi eliminare definitivamente tutti i ${investimenti.length} investimenti, anche dal cloud? L'operazione non si può annullare.`)){
+                return;
+            }
+
+            // Prima si limitava a svuotare la copia del browser: al ricaricamento tornava tutto.
+            const daEliminare = [...investimenti];
+            let falliti = 0;
+            setFirebaseStatus("Eliminazione in corso...", "");
+            for(const i of daEliminare){
+                try{
+                    await deleteDocument("investments", i.firestoreId || i.localId || i.id);
+                    investimenti = investimenti.filter(x => x !== i);
+                }catch(error){
+                    console.error(error);
+                    falliti++;
+                }
+            }
             salvaInvestimenti();
+            setFirebaseStatus(falliti ? `Errore Firebase: ${falliti} investimenti non eliminati` : "Dati sincronizzati", falliti ? "error" : "online");
             aggiornaPagina();
         }
 
@@ -338,11 +380,11 @@
 
                 row.innerHTML = `
                     <td>
-                        <button class="delete-btn" onclick="eliminaInvestimento(${i.id})">Elimina</button>
+                        <button class="delete-btn" data-elimina="${esc(i.id)}">Elimina</button>
                     </td>
-                    <td>${i.data}</td>
-                    <td>${i.categoria}</td>
-                    <td>${i.descrizione}</td>
+                    <td>${esc(i.data || i.dataInserimento)}</td>
+                    <td>${esc(i.categoria)}</td>
+                    <td>${esc(i.descrizione)}</td>
                     <td>${formatEuro(i.importo)}</td>
                 `;
 
@@ -352,7 +394,16 @@
 
         document.getElementById("monthFilter").addEventListener("change", aggiornaPagina);
         window.eliminaInvestimento = eliminaInvestimento; window.resetInvestimenti = resetInvestimenti;
-        async function caricaFirebase(){ try{ investimenti = await readCollection("investments"); salvaInvestimenti(); setFirebaseStatus("Dati sincronizzati", "online"); }catch(error){ console.error(error); setFirebaseStatus("Errore Firebase", "error"); } aggiornaPagina(); }
+        document.getElementById("investmentsBody").addEventListener("click", e => {
+            const pulsante = e.target.closest("[data-elimina]");
+            if(pulsante){ eliminaInvestimento(pulsante.dataset.elimina); }
+        });
+        async function caricaFirebase(){
+            // Servono anche i contratti: "Margine maturato" e "Saldo dopo investimenti" si calcolano da lì.
+            readCollection("contracts").then(aggiornaPagina).catch(error => console.error(error));
+            try{ await readCollection("investments"); investimenti = caricaInvestimenti(); setFirebaseStatus("Dati sincronizzati", "online"); }catch(error){ console.error(error); setFirebaseStatus("Errore Firebase", "error"); }
+            aggiornaPagina();
+        }
         aggiornaPagina(); caricaFirebase();
     </script>
 

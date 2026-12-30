@@ -75,7 +75,7 @@
             return;
         }
         const script = document.createElement("script");
-        script.src = "js/economic-overview.js?v=4000";
+        script.src = "js/economic-overview.js?v=4300";
         script.defer = true;
         script.dataset.economicOverview = "true";
         document.head.appendChild(script);
